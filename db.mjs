@@ -1,0 +1,242 @@
+// Shared store: one SQLite file used by every agent's MCP server and by the hub.
+import { DatabaseSync } from 'node:sqlite';
+import path from 'node:path';
+
+export const AGENTS = ['claude', 'codex', 'antigravity'];
+export const PARTIES = ['all', 'user', ...AGENTS];
+export const MODES = ['full', 'safe'];
+export const DEFAULT_FALLBACK_ORDER = ['antigravity', 'codex', 'claude'];
+
+const db = new DatabaseSync(process.env.TRENCHCOAT_DB || path.join(import.meta.dirname, 'trenchcoat.db'));
+db.exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;
+CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY, ts INTEGER, sender TEXT, recipient TEXT, body TEXT, task_id INTEGER);
+CREATE TABLE IF NOT EXISTS tasks(id INTEGER PRIMARY KEY, ts INTEGER, creator TEXT, assignee TEXT, title TEXT, body TEXT, cwd TEXT,
+  coordinate INTEGER DEFAULT 0, status TEXT DEFAULT 'queued', result TEXT, started INTEGER, finished INTEGER);
+CREATE TABLE IF NOT EXISTS agents(name TEXT PRIMARY KEY, last_seen INTEGER, cursor INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);`);
+
+function addCol(table, def) {
+  try {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${def}`);
+  } catch (e) {
+    if (!/duplicate column name/i.test(e.message)) throw e;
+  }
+}
+
+addCol('tasks', "mode TEXT DEFAULT 'full'");
+addCol('tasks', 'fallback INTEGER DEFAULT 1');
+addCol('tasks', "tried TEXT DEFAULT '[]'");
+addCol('tasks', 'parent_task_id INTEGER DEFAULT NULL');
+addCol('tasks', 'failure_reason TEXT DEFAULT NULL');
+
+const all = (sql, ...a) => db.prepare(sql).all(...a);
+const run = (sql, ...a) => db.prepare(sql).run(...a);
+
+export function post(sender, recipient, body, taskId = null) {
+  if (!PARTIES.includes(recipient)) throw new Error(`unknown recipient "${recipient}" (use ${PARTIES.join(', ')})`);
+  if (!String(body ?? '').trim()) throw new Error('empty message');
+  return Number(run('INSERT INTO messages(ts,sender,recipient,body,task_id) VALUES(?,?,?,?,?)',
+    Date.now(), sender, recipient, String(body), taskId).lastInsertRowid);
+}
+
+export function touch(agent) {
+  run('INSERT INTO agents(name,last_seen) VALUES(?,?) ON CONFLICT(name) DO UPDATE SET last_seen=excluded.last_seen', agent, Date.now());
+}
+
+// Unread messages addressed to `agent` (or to all); advances the agent's read cursor.
+export function inbox(agent) {
+  touch(agent);
+  const cursor = all('SELECT cursor FROM agents WHERE name=?', agent)[0].cursor;
+  const rows = all("SELECT * FROM messages WHERE id>? AND sender<>? AND recipient IN (?, 'all') ORDER BY id", cursor, agent, agent);
+  if (rows.length) run('UPDATE agents SET cursor=? WHERE name=?', rows.at(-1).id, agent);
+  return rows;
+}
+
+export const history = (limit = 30) =>
+  all('SELECT * FROM (SELECT * FROM messages ORDER BY id DESC LIMIT ?) ORDER BY id', Math.min(Number(limit) || 30, 500));
+
+export const agents = () => all('SELECT name, last_seen FROM agents');
+
+export const getSetting = (key, def = null) => all('SELECT value FROM settings WHERE key=?', key)[0]?.value ?? def;
+export function setSetting(key, val) {
+  run('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', key, String(val));
+}
+
+// The agent that tasks addressed to "coordinator" go to. Change it from the dashboard or the coordinator tool.
+export const getCoordinator = () => getSetting('coordinator', 'claude');
+export function setCoordinator(agent) {
+  if (!AGENTS.includes(agent)) throw new Error(`unknown agent "${agent}" (use ${AGENTS.join(', ')})`);
+  setSetting('coordinator', agent);
+}
+
+export const getMode = () => {
+  const m = getSetting('mode', 'full');
+  return MODES.includes(m) ? m : 'full';
+};
+export function setMode(mode) {
+  if (!MODES.includes(mode)) throw new Error(`unknown mode "${mode}" (use ${MODES.join(', ')})`);
+  setSetting('mode', mode);
+}
+
+export const getAutoFallback = () => getSetting('auto_fallback', '1') !== '0';
+export function setAutoFallback(enabled) {
+  setSetting('auto_fallback', enabled ? '1' : '0');
+}
+
+export function getFallbackOrder() {
+  const raw = getSetting('fallback_order', null);
+  if (!raw) return [...DEFAULT_FALLBACK_ORDER];
+  try {
+    const arr = JSON.parse(raw);
+    if (Array.isArray(arr) && arr.length === AGENTS.length && AGENTS.every(a => arr.includes(a))) {
+      return arr;
+    }
+  } catch {}
+  return [...DEFAULT_FALLBACK_ORDER];
+}
+export function setFallbackOrder(arr) {
+  if (!Array.isArray(arr) || arr.length !== AGENTS.length || new Set(arr).size !== AGENTS.length || !AGENTS.every(a => arr.includes(a))) {
+    throw new Error(`fallback_order must contain all agents uniquely (${AGENTS.join(', ')})`);
+  }
+  setSetting('fallback_order', JSON.stringify(arr));
+}
+
+export const getHookAutoEscalate = () => getSetting('hook_auto_escalate', '1') !== '0';
+export function setHookAutoEscalate(enabled) {
+  setSetting('hook_auto_escalate', enabled ? '1' : '0');
+}
+
+export const getAllSettings = () => ({
+  coordinator: getCoordinator(),
+  mode: getMode(),
+  auto_fallback: getAutoFallback(),
+  fallback_order: getFallbackOrder(),
+  hook_auto_escalate: getHookAutoEscalate(),
+});
+
+export function parseTried(task) {
+  if (!task?.tried) return [];
+  try {
+    const arr = JSON.parse(task.tried);
+    return Array.isArray(arr) ? [...new Set(arr.filter(a => AGENTS.includes(a)))] : [];
+  } catch {
+    return [];
+  }
+}
+
+export function nextFallbackAgent(triedArray = []) {
+  const tried = new Set(triedArray);
+  return getFallbackOrder().find(a => !tried.has(a)) ?? null;
+}
+
+export const hasChildTask = parentTaskId =>
+  all('SELECT 1 AS found FROM tasks WHERE parent_task_id=? LIMIT 1', Number(parentTaskId)).length > 0;
+
+export function createTask({
+  creator,
+  assignee,
+  title,
+  body = '',
+  cwd = null,
+  coordinate = false,
+  mode = null,
+  fallback = null,
+  tried = null,
+  parent_task_id = null,
+}) {
+  const triedArr = Array.isArray(tried) ? [...new Set(tried.filter(a => AGENTS.includes(a)))] : [];
+  if (assignee === 'auto') assignee = nextFallbackAgent(triedArr) || getFallbackOrder()[0];
+  if (assignee === 'coordinator') [assignee, coordinate] = [getCoordinator(), true];
+  if (!AGENTS.includes(assignee)) throw new Error(`unknown assignee "${assignee}" (use ${AGENTS.join(', ')}, coordinator, auto)`);
+  if (!String(title ?? '').trim()) throw new Error('task needs a title');
+  const resolvedMode = mode && MODES.includes(mode) ? mode : getMode();
+  const resolvedFallback = fallback === null || fallback === undefined ? (getAutoFallback() ? 1 : 0) : (fallback ? 1 : 0);
+  return Number(run(
+    'INSERT INTO tasks(ts,creator,assignee,title,body,cwd,coordinate,mode,fallback,tried,parent_task_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+    Date.now(),
+    creator,
+    assignee,
+    String(title),
+    String(body),
+    cwd || null,
+    coordinate ? 1 : 0,
+    resolvedMode,
+    resolvedFallback,
+    JSON.stringify(triedArr),
+    parent_task_id ? Number(parent_task_id) : null
+  ).lastInsertRowid);
+}
+
+export const getTask = id => all('SELECT * FROM tasks WHERE id=?', Number(id))[0];
+export const tasks = (status) => status
+  ? all('SELECT * FROM tasks WHERE status=? ORDER BY id DESC LIMIT 50', status)
+  : all('SELECT * FROM tasks ORDER BY id DESC LIMIT 50');
+export const nextQueued = agent => all("SELECT * FROM tasks WHERE assignee=? AND status='queued' ORDER BY id LIMIT 1", agent)[0];
+export const startedSince = ts => all('SELECT COUNT(*) n FROM tasks WHERE started>=?', ts)[0].n;
+
+// `fields` keys come from our own code, never from callers.
+export function setTask(id, fields) {
+  const keys = Object.keys(fields);
+  run(`UPDATE tasks SET ${keys.map(k => `${k}=?`).join(',')} WHERE id=?`, ...keys.map(k => fields[k]), Number(id));
+}
+
+// Marks a queued/running task cancelled; the hub kills the process if one is running.
+export const cancelTask = id =>
+  run("UPDATE tasks SET status='cancelled', finished=? WHERE id=? AND status IN ('queued','running')", Date.now(), Number(id)).changes > 0;
+
+export const failOrphans = () =>
+  run("UPDATE tasks SET status='failed', result='hub restarted while this task was running', finished=? WHERE status='running'", Date.now());
+
+function stripHandoffSection(body) {
+  const marker = '\n\n--- Handoff Context ---\n';
+  const idx = String(body ?? '').indexOf(marker);
+  return (idx >= 0 ? String(body).slice(0, idx) : String(body ?? '')).trim();
+}
+
+export function handoffTask({ fromTaskId, toAgent = 'auto', actor = 'user', reason = '', extraContext = '', mode = null }) {
+  const orig = getTask(fromTaskId);
+  if (!orig) throw new Error(`no task #${fromTaskId}`);
+
+  const tried = [...new Set([...parseTried(orig), orig.assignee])];
+  const target = !toAgent || toAgent === 'auto' ? nextFallbackAgent(tried) : toAgent;
+  if (!target) return { exhausted: true, tried };
+  if (!AGENTS.includes(target)) throw new Error(`unknown target agent "${target}" (use ${AGENTS.join(', ')}, auto)`);
+  if (target === orig.assignee && actor === 'system') return { exhausted: true, tried };
+
+  if (['queued', 'running'].includes(orig.status)) {
+    cancelTask(orig.id);
+  }
+
+  const baseBody = stripHandoffSection(orig.body);
+  const prevSnippet = String(orig.result || '').trim().slice(-1500);
+  const contextLines = [
+    `Previous agents tried: ${tried.join(' -> ')}`,
+    `Handed off from task #${orig.id} (${orig.assignee}) by ${actor}`,
+    reason ? `Reason: ${reason}` : null,
+    extraContext ? `Extra context:\n${extraContext}` : null,
+    prevSnippet ? `Previous output snippet:\n${prevSnippet}` : null,
+  ].filter(Boolean).join('\n');
+
+  let newBody = `${baseBody}\n\n--- Handoff Context ---\n${contextLines}`;
+  if (newBody.length > 12000) {
+    newBody = `${baseBody.slice(0, 8000)}\n\n--- Handoff Context ---\n${contextLines}`.slice(0, 12000);
+  }
+
+  const newId = createTask({
+    creator: actor,
+    assignee: target,
+    title: orig.title,
+    body: newBody,
+    cwd: orig.cwd,
+    coordinate: Boolean(orig.coordinate),
+    mode: mode || orig.mode || getMode(),
+    fallback: orig.fallback,
+    tried,
+    parent_task_id: orig.id,
+  });
+
+  const reasonNote = reason ? ` (${reason})` : '';
+  post(actor === 'system' ? 'system' : actor, 'all', `Routed task #${orig.id} (${orig.assignee}) -> ${target} as task #${newId}${reasonNote}`, newId);
+
+  return { id: newId, assignee: target, tried, exhausted: false };
+}

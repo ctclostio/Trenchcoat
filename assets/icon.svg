@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Trenchcoat">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#272624"/>
+      <stop offset="100%" stop-color="#141413"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f2e4c9"/>
+      <stop offset="50%" stop-color="#d4b483"/>
+      <stop offset="100%" stop-color="#b59461"/>
+    </linearGradient>
+    <linearGradient id="coat" x1="0.5" y1="0" x2="0.5" y2="1">
+      <stop offset="0%" stop-color="#242321"/>
+      <stop offset="100%" stop-color="#161514"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded obsidian badge -->
+  <rect x="1.5" y="1.5" width="61" height="61" rx="13" fill="url(#bg)"/>
+  <rect x="2" y="2" width="60" height="60" rx="12.5" fill="none" stroke="url(#gold)" stroke-opacity="0.35" stroke-width="1.2"/>
+
+  <!-- Collar back rim -->
+  <path d="M 26 16 Q 32 14.5 38 16 L 37 22 Q 32 20.5 27 22 Z" fill="#181715" stroke="url(#gold)" stroke-width="1.5" stroke-linejoin="round"/>
+
+  <!-- Three agent jewels nestled inside the collar -->
+  <circle cx="32" cy="21.2" r="1.9" fill="#c15f3c" stroke="#d4b483" stroke-width="0.45"/>
+  <circle cx="29.6" cy="25" r="1.9" fill="#0e8f6f" stroke="#d4b483" stroke-width="0.45"/>
+  <circle cx="34.4" cy="25" r="1.9" fill="#3b78e7" stroke="#d4b483" stroke-width="0.45"/>
+
+  <!-- Shoulders & cropped coat silhouette -->
+  <path d="M 11.5 43 L 15 24.5 Q 15.8 22.5 19 21.2 L 26 16 L 32 34 L 38 16 L 45 21.2 Q 48.2 22.5 49 24.5 L 52.5 43 L 47 48.5 L 44.5 39 L 42.5 49 L 21.5 49 L 19.5 39 L 17 48.5 Z"
+        fill="url(#coat)" stroke="url(#gold)" stroke-width="1.75" stroke-linejoin="round"/>
+
+  <!-- Left & right notched lapels -->
+  <path d="M 26 16 L 21.2 25 L 25.5 25.8 L 21.8 29.8 L 30.2 38.5 L 32 34 Z"
+        fill="#1c1b19" stroke="url(#gold)" stroke-width="1.45" stroke-linejoin="round"/>
+  <path d="M 38 16 L 42.8 25 L 38.5 25.8 L 42.2 29.8 L 28.5 49 L 26.8 49 L 32 34 Z"
+        fill="#1c1b19" stroke="url(#gold)" stroke-width="1.45" stroke-linejoin="round"/>
+</svg>

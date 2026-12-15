@@ -1,0 +1,24 @@
+{
+  "name": "trenchcoat",
+  "version": "0.2.0",
+  "description": "Central orchestration, auto-fallback routing, and shared MCP message board for Claude, ChatGPT/Codex, and Antigravity.",
+  "type": "module",
+  "private": false,
+  "license": "MIT",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "start": "node hub.mjs",
+    "test": "node test-routing.mjs"
+  },
+  "keywords": [
+    "mcp",
+    "multi-agent",
+    "orchestration",
+    "claude",
+    "codex",
+    "antigravity",
+    "ai-agents"
+  ]
+}

@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Trenchcoat</title>
+<link rel="icon" type="image/svg+xml" href="/assets/icon.svg">
+<link rel="icon" type="image/png" href="/assets/icon.png">
+<style>
+:root { color-scheme: light dark; --bg:#f5f4f0; --panel:#fff; --line:#dcd9d1; --text:#1d1c1a; --dim:#6b6860;
+  --claude:#c15f3c; --codex:#0e8f6f; --antigravity:#3b78e7; --user:#7a5af8; --system:#888; }
+@media (prefers-color-scheme: dark) { :root { --bg:#151513; --panel:#1e1e1b; --line:#35342f; --text:#ecebe6; --dim:#9a978e; } }
+* { box-sizing: border-box; }
+body { margin:0; height:100vh; display:grid; grid-template-rows:auto 1fr; background:var(--bg); color:var(--text);
+  font:14px/1.45 system-ui, "Segoe UI", sans-serif; }
+header { display:flex; align-items:center; gap:8px; padding:10px 16px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+.brand { display:flex; align-items:center; gap:8px; margin-right:6px; }
+.brand img { width:26px; height:26px; border-radius:6px; display:block; }
+h1 { font-size:16px; margin:0; letter-spacing:.02em; }
+h2 { font-size:12px; text-transform:uppercase; letter-spacing:.08em; color:var(--dim); margin:0; padding:10px 14px; border-bottom:1px solid var(--line); }
+.chip { display:flex; align-items:center; gap:6px; padding:3px 10px; border:1px solid var(--line); border-radius:99px; background:var(--panel); font-size:12px; }
+.chip select { border:none; background:transparent; padding:0; font-size:12px; outline:none; }
+.chip input[type=checkbox] { margin:0; }
+.dot { width:8px; height:8px; border-radius:50%; background:var(--c); }
+.chip small { color:var(--dim); }
+.controls { display:flex; align-items:center; gap:8px; margin-left:auto; flex-wrap:wrap; }
+main { display:grid; grid-template-columns:minmax(0,3fr) minmax(300px,2fr); gap:12px; padding:12px; min-height:0; }
+section { display:flex; flex-direction:column; min-height:0; background:var(--panel); border:1px solid var(--line); border-radius:8px; }
+.scroll { flex:1; overflow-y:auto; padding:10px 14px; }
+.msg { padding:6px 0 6px 10px; border-left:3px solid var(--c); margin-bottom:8px; }
+.meta { font-size:12px; color:var(--dim); }
+.meta b { color:var(--c); }
+.body, pre { white-space:pre-wrap; overflow-wrap:anywhere; margin:2px 0 0; }
+pre { font:12px/1.4 ui-monospace, Consolas, monospace; background:var(--bg); padding:8px; border-radius:6px; max-height:260px; overflow:auto; }
+.task { border:1px solid var(--line); border-left:3px solid var(--c); border-radius:6px; padding:8px 10px; margin-bottom:8px; }
+.task summary { cursor:pointer; }
+.badge { font-size:11px; padding:1px 7px; border-radius:99px; border:1px solid var(--line); margin-right:6px; }
+.badge.running { background:#e9a23b; color:#000; border-color:transparent; }
+.badge.done { background:#2e9e5b; color:#fff; border-color:transparent; }
+.badge.failed { background:#d0453a; color:#fff; border-color:transparent; }
+.badge.refused { background:#b83280; color:#fff; border-color:transparent; }
+.badge.handed_off { background:#5c6ac4; color:#fff; border-color:transparent; }
+.badge.cancelled { background:#666; color:#fff; border-color:transparent; }
+.actions { display:flex; gap:6px; flex-wrap:wrap; margin-top:6px; }
+.task button { font-size:12px; padding:2px 8px; }
+form { display:grid; grid-template-columns:auto auto 1fr auto auto; gap:8px; padding:10px 14px; border-top:1px solid var(--line); align-items:center; }
+textarea { grid-column:1 / -1; min-height:64px; resize:vertical; }
+select, input, textarea, button { font:inherit; color:inherit; background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:6px 8px; }
+button { cursor:pointer; }
+button.primary { background:var(--user); color:#fff; border-color:transparent; }
+.check-inline { display:flex; align-items:center; gap:5px; font-size:12px; color:var(--dim); white-space:nowrap; }
+#hint { grid-column:1 / -1; font-size:12px; color:var(--dim); margin:0; }
+.empty { color:var(--dim); }
+@media (max-width: 960px) { body { height:auto; } main { grid-template-columns:1fr; } .scroll { max-height:60vh; } form { grid-template-columns:1fr 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <img src="/assets/icon.png" alt="Trenchcoat icon" width="28" height="28">
+    <h1>Trenchcoat</h1>
+  </div>
+  <div id="agents" style="display:contents"></div>
+  <div class="controls">
+    <label class="chip">Mode
+      <select id="modeSetting" aria-label="Capability mode">
+        <option value="full">Full capability</option>
+        <option value="safe">Safe mode</option>
+      </select>
+    </label>
+    <label class="chip">
+      <input type="checkbox" id="autoFallback" checked> Auto-fallback
+    </label>
+    <label class="chip">Order
+      <select id="fallbackOrder" aria-label="Fallback order">
+        <option value="antigravity,codex,claude">Antigravity → ChatGPT/Codex → Claude</option>
+        <option value="codex,antigravity,claude">ChatGPT/Codex → Antigravity → Claude</option>
+        <option value="claude,antigravity,codex">Claude → Antigravity → ChatGPT/Codex</option>
+        <option value="claude,codex,antigravity">Claude → ChatGPT/Codex → Antigravity</option>
+        <option value="antigravity,claude,codex">Antigravity → Claude → ChatGPT/Codex</option>
+        <option value="codex,claude,antigravity">ChatGPT/Codex → Claude → Antigravity</option>
+      </select>
+    </label>
+    <label class="chip">
+      <input type="checkbox" id="hookEscalate" checked> Claude Hook
+    </label>
+    <label class="chip">Coordinator
+      <select id="coord" aria-label="Coordinator">
+        <option value="claude">Claude</option>
+        <option value="codex">ChatGPT / Codex</option>
+        <option value="antigravity">Antigravity</option>
+      </select>
+    </label>
+  </div>
+</header>
+<main>
+  <section>
+    <h2>Board</h2>
+    <div class="scroll" id="board" aria-live="polite"></div>
+    <form id="compose">
+      <select id="to" aria-label="Recipient">
+        <option value="auto">Auto (fallback order)</option>
+        <option value="claude">Claude</option>
+        <option value="codex">ChatGPT / Codex</option>
+        <option value="antigravity">Antigravity</option>
+        <option value="all">All 3</option>
+      </select>
+      <select id="mode" aria-label="Kind">
+        <option value="task" selected>Task (wakes agent)</option>
+        <option value="coordinate">Coordinate (delegates)</option>
+        <option value="message">Message</option>
+      </select>
+      <input id="cwd" aria-label="Working folder" placeholder="Working folder for tasks (optional)">
+      <label class="check-inline"><input type="checkbox" id="taskFallback" checked> Fallback</label>
+      <button class="primary">Send</button>
+      <textarea id="body" aria-label="Message" required placeholder="Send a task or message. Ctrl+Enter sends."></textarea>
+      <p id="hint">Tasks wake agents in Full capability mode (or Safe mode if toggled). Refusals and blocks auto-route when Auto-fallback is on.</p>
+    </form>
+  </section>
+  <section>
+    <h2>Tasks</h2>
+    <div class="scroll" id="tasks"></div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const api = (path, body) => fetch(path, body && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  .then(async r => { const j = await r.json(); if (!r.ok) throw new Error(j.error); return j; });
+const LABEL = { claude: 'Claude', codex: 'ChatGPT / Codex', antigravity: 'Antigravity', user: 'User', system: 'System', all: 'All' };
+const AGENTS = ['claude', 'codex', 'antigravity'];
+const label = who => LABEL[who] || who;
+const color = who => `var(--${['claude', 'codex', 'antigravity', 'user'].includes(who) ? who : 'system'})`;
+const time = ts => new Date(ts).toLocaleTimeString();
+const ago = ts => { const s = (Date.now() - ts) / 1000; return s < 60 ? 'just now' : s < 3600 ? `${Math.floor(s / 60)}m ago` : `${Math.floor(s / 3600)}h ago`; };
+
+let lastMsg = 0, lastTasks = '', taskFallbackTouched = false;
+const open = new Set();
+
+function render(s) {
+  const cfg = s.settings || { coordinator: s.coordinator, mode: 'full', auto_fallback: true, fallback_order: ['antigravity', 'codex', 'claude'], hook_auto_escalate: true };
+  if (document.activeElement !== $('coord')) $('coord').value = cfg.coordinator;
+  if (document.activeElement !== $('modeSetting')) $('modeSetting').value = cfg.mode;
+  if (document.activeElement !== $('autoFallback')) $('autoFallback').checked = Boolean(cfg.auto_fallback);
+  if (document.activeElement !== $('hookEscalate')) $('hookEscalate').checked = Boolean(cfg.hook_auto_escalate);
+  if (document.activeElement !== $('fallbackOrder')) $('fallbackOrder').value = (cfg.fallback_order || []).join(',');
+  if (!taskFallbackTouched) $('taskFallback').checked = Boolean(cfg.auto_fallback);
+
+  $('agents').replaceChildren(...s.agents.map(a => {
+    const chip = el('span', { className: 'chip' }, el('span', { className: 'dot' }), label(a.name), ' ',
+      el('small', {}, a.running ? `running #${a.running}` : a.last_seen ? `seen ${ago(a.last_seen)}` : 'not seen yet'));
+    chip.style.setProperty('--c', color(a.name));
+    return chip;
+  }));
+
+  const board = $('board');
+  const atBottom = board.scrollHeight - board.scrollTop - board.clientHeight < 40;
+  for (const m of s.messages.filter(m => m.id > lastMsg)) {
+    const row = el('div', { className: 'msg' },
+      el('div', { className: 'meta' }, el('b', {}, label(m.sender)), ` → ${label(m.recipient)} · ${time(m.ts)}${m.task_id ? ` · task #${m.task_id}` : ''}`),
+      el('div', { className: 'body' }, m.body));
+    row.style.setProperty('--c', color(m.sender));
+    board.append(row);
+    lastMsg = m.id;
+  }
+  if (!lastMsg && !board.children.length) board.append(el('p', { className: 'empty' }, 'Nothing on the board yet.'));
+  else board.querySelector('.empty')?.remove();
+  if (atBottom) board.scrollTop = board.scrollHeight;
+
+  const sig = JSON.stringify(s.tasks);
+  if (sig === lastTasks) return;
+  lastTasks = sig;
+  $('tasks').replaceChildren(...(s.tasks.length ? s.tasks.map(t => {
+    const active = ['queued', 'running'].includes(t.status);
+    const others = AGENTS.filter(a => a !== t.assignee);
+    const metaParts = [
+      `${label(t.creator)} → ${label(t.assignee)}${t.coordinate ? ' (coordinator)' : ''}`,
+      t.mode ? `${t.mode}` : null,
+      t.parent_task_id ? `from #${t.parent_task_id}` : null,
+      t.failure_reason ? `reason: ${t.failure_reason}` : null,
+      time(t.ts),
+      t.cwd || null,
+    ].filter(Boolean).join(' · ');
+
+    const routeButtons = others.map(agent =>
+      el('button', {
+        onclick: () => api(`/api/task/${t.id}/handoff`, { to: agent, reason: 'Routed by user from dashboard' })
+          .then(tick)
+          .catch(err => { $('hint').textContent = err.message; }),
+      }, `Route → ${label(agent)}`)
+    );
+
+    const primaryBtn = el('button', {
+      onclick: () => api(`/api/task/${t.id}/${active ? 'cancel' : 'retry'}`, {}).then(tick),
+    }, active ? 'Cancel' : 'Run again');
+
+    const details = el('details', { open: open.has(t.id) },
+      el('summary', {}, el('span', { className: `badge ${t.status}` }, t.status), `#${t.id} ${t.title}`),
+      el('div', { className: 'meta' }, metaParts),
+      el('div', { className: 'body' }, t.body),
+      ...(t.live || t.result ? [el('pre', {}, t.live || t.result)] : []),
+      el('div', { className: 'actions' }, primaryBtn, ...routeButtons));
+    details.ontoggle = () => details.open ? open.add(t.id) : open.delete(t.id);
+    const card = el('div', { className: 'task' }, details);
+    card.style.setProperty('--c', color(t.assignee));
+    return card;
+  }) : [el('p', { className: 'empty' }, 'No tasks yet. Send one from the board.')]));
+}
+
+const tick = () => api('/api/state').then(render).catch(() => {});
+tick();
+setInterval(tick, 1500);
+
+const saveSettings = patch => api('/api/settings', patch).then(tick).catch(err => { $('hint').textContent = err.message; });
+
+$('compose').onsubmit = async e => {
+  e.preventDefault();
+  const to = $('to').value, mode = $('mode').value, body = $('body').value.trim(), cwd = $('cwd').value.trim();
+  const hint = $('hint');
+  try {
+    if (mode === 'message') {
+      await api('/api/post', { to: to === 'auto' ? 'all' : to, body });
+    } else {
+      const targets = mode === 'coordinate' ? ['coordinator'] : to === 'all' ? AGENTS : [to];
+      const capMode = $('modeSetting').value;
+      const fallback = $('taskFallback').checked;
+      for (const assignee of targets) {
+        await api('/api/task', { assignee, title: body.split('\n')[0].slice(0, 80), body, cwd, mode: capMode, fallback });
+      }
+    }
+    $('body').value = '';
+    hint.textContent = 'Sent.';
+  } catch (err) { hint.textContent = err.message; }
+  tick();
+};
+
+$('coord').onchange = e => saveSettings({ coordinator: e.target.value });
+$('modeSetting').onchange = e => saveSettings({ mode: e.target.value });
+$('autoFallback').onchange = e => { taskFallbackTouched = false; saveSettings({ auto_fallback: e.target.checked }); };
+$('fallbackOrder').onchange = e => saveSettings({ fallback_order: e.target.value.split(',') });
+$('hookEscalate').onchange = e => saveSettings({ hook_auto_escalate: e.target.checked });
+$('taskFallback').onchange = () => { taskFallbackTouched = true; };
+$('mode').onchange = e => { $('to').disabled = e.target.value === 'coordinate'; };
+$('body').onkeydown = e => { if (e.key === 'Enter' && e.ctrlKey) $('compose').requestSubmit(); };
+</script>
+</body>
+</html>

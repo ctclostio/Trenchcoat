@@ -1,0 +1,26 @@
+# Local runtime database (SQLite WAL files)
+trenchcoat.db
+trenchcoat.db-shm
+trenchcoat.db-wal
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# Secrets & environment files
+.env
+.env.*
+*.pem
+*.key
+*secret*
+*credentials*
+
+# Local agent / editor / OS state
+.claude/
+.vscode/
+.idea/
+node_modules/
+*.log
+.DS_Store
+Thumbs.db
