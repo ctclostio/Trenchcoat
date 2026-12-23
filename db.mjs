@@ -222,8 +222,7 @@ export const failOrphans = () => tx(() => {
 });
 
 function stripHandoffSection(body) {
-  const marker = '\n\n--- Handoff Context ---\n';
-  const idx = String(body ?? '').indexOf(marker);
+  const idx = String(body ?? '').indexOf('\n--- Handoff Context ---\n'); // older handoffs have no blank line before it
   return (idx >= 0 ? String(body).slice(0, idx) : String(body ?? '')).trim();
 }
 
@@ -241,18 +240,20 @@ function handoff({ fromTaskId, toAgent = 'auto', actor = 'user', reason = '', ex
   if (target === orig.assignee && actor === 'system') return { exhausted: true, tried };
 
   const baseBody = stripHandoffSection(orig.body);
+  // Kept out of the handoff section: that is replaced on the next handoff, and these are instructions for the task.
+  const extra = extraContext ? `\n\nExtra context from ${actor}:\n${extraContext}` : '';
   const prevSnippet = String(orig.result || '').trim().slice(-1500);
   const contextLines = [
     `Previous agents tried: ${tried.join(' -> ')}`,
     `Handed off from task #${orig.id} (${orig.assignee}) by ${actor}`,
     reason ? `Reason: ${reason}` : null,
-    extraContext ? `Extra context:\n${extraContext}` : null,
     prevSnippet ? `Previous output snippet:\n${prevSnippet}` : null,
   ].filter(Boolean).join('\n');
 
-  let newBody = `${baseBody}\n\n--- Handoff Context ---\n${contextLines}`;
+  const section = `\n\n--- Handoff Context ---\n${contextLines}`;
+  let newBody = `${baseBody}${extra}${section}`;
   if (newBody.length > 12000) {
-    newBody = `${baseBody.slice(0, 8000)}\n\n--- Handoff Context ---\n${contextLines}`.slice(0, 12000);
+    newBody = `${baseBody.slice(0, 8000)}${extra}`.slice(0, 9500) + section.slice(0, 2500);
   }
 
   const newId = createTask({

@@ -113,6 +113,17 @@ try {
   assert.equal(db.getTask(db.handoffTask({ fromTaskId: tMode, toAgent: 'codex' }).id).mode, 'safe');
   assert.equal(db.getTask(tMode).status, 'cancelled');
 
+  // Extra context survives later handoffs, and the handoff section is replaced, not stacked.
+  const tCtx = db.createTask({ creator: 'user', assignee: 'claude', title: 'Ctx', body: 'Do X\n--- Handoff Context ---\nHanded off from codex' });
+  const c1 = db.handoffTask({ fromTaskId: tCtx, toAgent: 'codex', actor: 'claude', extraContext: 'Use staging only' });
+  const c2 = db.handoffTask({ fromTaskId: c1.id, toAgent: 'antigravity', actor: 'system' });
+  const ctxBody = db.getTask(c2.id).body;
+  assert.match(ctxBody, /^Do X\n\nExtra context from claude:\nUse staging only\n\n--- Handoff Context ---\n/);
+  assert.equal(ctxBody.split('--- Handoff Context ---').length, 2);
+  const long = db.handoffTask({ fromTaskId: tCtx, toAgent: 'codex', reason: 'why', extraContext: 'y'.repeat(20000) });
+  assert.ok(db.getTask(long.id).body.length <= 12000);
+  assert.match(db.getTask(long.id).body, /\n\n--- Handoff Context ---\n[^]*Reason: why/);
+
   // 3. claude-stop-hook.mjs tests
   const transcriptPath = path.join(tmpDir, 'transcript.jsonl');
   const refusalLines = [
