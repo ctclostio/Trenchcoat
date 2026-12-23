@@ -169,7 +169,10 @@ process.stdin.setEncoding('utf8').on('data', chunk => {
 
 async function onLine(line) {
   let m;
-  try { m = JSON.parse(line); } catch { return; }
+  if (!line.trim()) return;
+  const fail = (code, message) => send({ jsonrpc: '2.0', id: null, error: { code, message } });
+  try { m = JSON.parse(line); } catch { return fail(-32700, 'Parse error'); }
+  if (m === null || typeof m !== 'object') return fail(-32600, 'Invalid Request');
   if (m.id === undefined || !m.method) return; // notifications and responses need no reply
   const reply = result => send({ jsonrpc: '2.0', id: m.id, result });
 

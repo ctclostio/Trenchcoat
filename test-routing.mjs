@@ -240,6 +240,12 @@ try {
   assert.equal(byId(sep, 1)?.result.content[0].text, 'sent as message #1');
   assert.ok(byId(sep, 2).result.content[0].text.endsWith('a\u2028b'));
 
+  // Malformed input gets a JSON-RPC error and leaves the server running; notifications get no reply
+  const bad = mcp('bad.db', 'null', '{oops', '', { jsonrpc: '2.0', method: 'notifications/initialized' }, { jsonrpc: '2.0', id: 1, method: 'ping' });
+  assert.deepEqual(bad.filter(r => r.error).map(r => r.error.code).sort(), [-32600, -32700]);
+  assert.deepEqual(byId(bad, 1).result, {});
+  assert.equal(bad.length, 3);
+
   console.log('ALL TRENCHCOAT ROUTING TESTS PASSED');
 } finally {
   // Close our handle first: Windows cannot delete an open database file.
