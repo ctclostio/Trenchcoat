@@ -32,6 +32,9 @@ addCol('tasks', 'failure_reason TEXT DEFAULT NULL');
 const all = (sql, ...a) => db.prepare(sql).all(...a);
 const run = (sql, ...a) => db.prepare(sql).run(...a);
 
+// Releases the database file. Only needed by code that deletes it afterwards (tests; Windows locks open files).
+export const close = () => db.close();
+
 export function post(sender, recipient, body, taskId = null) {
   if (!PARTIES.includes(recipient)) throw new Error(`unknown recipient "${recipient}" (use ${PARTIES.join(', ')})`);
   if (!String(body ?? '').trim()) throw new Error('empty message');

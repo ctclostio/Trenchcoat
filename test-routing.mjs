@@ -2,12 +2,47 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import net from 'node:net';
+import { once } from 'node:events';
 import { spawn, spawnSync } from 'node:child_process';
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'trenchcoat-test-'));
 const dbPath = path.join(tmpDir, 'test.db');
 process.env.TRENCHCOAT_DB = dbPath;
 
+const freePort = async () => {
+  const s = net.createServer().listen(0, '127.0.0.1');
+  await once(s, 'listening');
+  const { port } = s.address();
+  s.close();
+  await once(s, 'close');
+  return port;
+};
+
+// Starts a hub on a free port whose PATH holds only `binDir`, so it can never launch the real agent CLIs.
+async function startHub(binDir, extraEnv) {
+  const port = await freePort();
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toUpperCase() !== 'PATH'));
+  const child = spawn(process.execPath, [path.join(import.meta.dirname, 'hub.mjs')], {
+    cwd: tmpDir,
+    env: { ...env, PATH: binDir, TRENCHCOAT_PORT: String(port), ...extraEnv },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let log = '';
+  const exited = once(child, 'exit');
+  const stop = async () => { child.kill(); await exited; };
+  // Wait for this child's own banner: a reply on the port alone could come from some other server.
+  const ready = new Promise((resolve, reject) => {
+    child.stdout.on('data', d => { log += d; if (log.includes(`127.0.0.1:${port}`)) resolve(); });
+    child.stderr.on('data', d => { log += d; });
+    child.on('exit', code => reject(new Error(`hub exited early (${code}):\n${log}`)));
+    setTimeout(() => reject(new Error(`hub did not start in 15s:\n${log}`)), 15000).unref();
+  });
+  try { await ready; } catch (e) { await stop(); throw e; }
+  return { url: `http://127.0.0.1:${port}`, child, stop, log: () => log };
+}
+
+let db;
 try {
   // 1. detect.mjs tests
   const { classifyOutcome, stripCodeBlocks } = await import('./detect.mjs');
@@ -25,7 +60,7 @@ try {
   assert.equal(classifyOutcome({ agent: 'codex', exitCode: 2, stdout: '', log: 'boom' }).outcome, 'failed');
 
   // 2. db.mjs tests
-  const db = await import('./db.mjs');
+  db = await import('./db.mjs');
   assert.equal(db.getMode(), 'full');
   assert.equal(db.getAutoFallback(), true);
   assert.deepEqual(db.getFallbackOrder(), ['antigravity', 'codex', 'claude']);
@@ -43,7 +78,7 @@ try {
 
   const h3 = db.handoffTask({ fromTaskId: h2.id, toAgent: 'auto', actor: 'system', reason: 'codex failed' });
   assert.equal(h3.exhausted, true);
-  assert.deepEqual(h3.tried.sort(), ['antigravity', 'claude', 'codex']);
+  assert.deepEqual(h3.tried, ['claude', 'antigravity', 'codex']);
 
   // 3. claude-stop-hook.mjs tests
   const transcriptPath = path.join(tmpDir, 'transcript.jsonl');
@@ -89,37 +124,25 @@ try {
   assert.equal(hookRun3.stdout.trim(), '');
   assert.equal(db.tasks().length, countBefore + 1);
 
-  // 4. hub.mjs HTTP API test on test port 4799
-  const testPort = 4799;
-  const hubChild = spawn(process.execPath, [path.join(import.meta.dirname, 'hub.mjs')], {
-    env: { ...process.env, TRENCHCOAT_DB: dbPath, TRENCHCOAT_PORT: String(testPort) },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  // 4. hub.mjs HTTP API test. A cap of -1 stops the dispatcher from starting any of the queued tasks.
+  const emptyBin = path.join(tmpDir, 'empty-bin');
+  fs.mkdirSync(emptyBin);
+  const apiHub = await startHub(emptyBin, { TRENCHCOAT_MAX_TASKS_PER_HOUR: '-1' });
 
   try {
-    let ready = false;
-    for (let i = 0; i < 30; i++) {
-      try {
-        const r = await fetch(`http://127.0.0.1:${testPort}/api/state`);
-        if (r.ok) { ready = true; break; }
-      } catch {}
-      await new Promise(r => setTimeout(r, 150));
-    }
-    assert.equal(ready, true, 'hub test server failed to start');
-
-    const s1 = await (await fetch(`http://127.0.0.1:${testPort}/api/state`)).json();
+    const s1 = await (await fetch(`${apiHub.url}/api/state`)).json();
     assert.equal(s1.settings.mode, 'full');
     assert.equal(s1.settings.auto_fallback, true);
 
-    const iconRes = await fetch(`http://127.0.0.1:${testPort}/assets/icon.svg`);
+    const iconRes = await fetch(`${apiHub.url}/assets/icon.svg`);
     assert.equal(iconRes.status, 200);
     assert.match(iconRes.headers.get('content-type') || '', /image\/svg\+xml/);
 
-    const pngRes = await fetch(`http://127.0.0.1:${testPort}/assets/icon.png`);
+    const pngRes = await fetch(`${apiHub.url}/assets/icon.png`);
     assert.equal(pngRes.status, 200);
     assert.match(pngRes.headers.get('content-type') || '', /image\/png/);
 
-    const s2 = await (await fetch(`http://127.0.0.1:${testPort}/api/settings`, {
+    const s2 = await (await fetch(`${apiHub.url}/api/settings`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ mode: 'safe', auto_fallback: false, fallback_order: ['codex', 'antigravity', 'claude'] }),
@@ -129,26 +152,33 @@ try {
     assert.equal(s2.settings.auto_fallback, false);
     assert.deepEqual(s2.settings.fallback_order, ['codex', 'antigravity', 'claude']);
 
-    const created = await (await fetch(`http://127.0.0.1:${testPort}/api/task`, {
+    const created = await (await fetch(`${apiHub.url}/api/task`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ assignee: 'claude', title: 'API test task', body: 'test', mode: 'safe', fallback: false }),
     })).json();
     assert.ok(created.id > 0);
 
-    const routed = await (await fetch(`http://127.0.0.1:${testPort}/api/task/${created.id}/handoff`, {
+    const routed = await (await fetch(`${apiHub.url}/api/task/${created.id}/handoff`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ to: 'codex', reason: 'API manual route test' }),
     })).json();
     assert.equal(routed.assignee, 'codex');
     assert.ok(routed.id > created.id);
+    assert.equal(db.getTask(created.id).status, 'cancelled');
+    assert.equal(db.getTask(routed.id).parent_task_id, created.id);
   } finally {
-    hubChild.kill();
+    await apiHub.stop();
   }
 
   console.log('ALL TRENCHCOAT ROUTING TESTS PASSED');
 } finally {
-  // Best-effort cleanup of temp DB
-  try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {}
+  // Close our handle first: Windows cannot delete an open database file.
+  db?.close();
+  try {
+    fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 5 });
+  } catch (e) {
+    console.warn(`could not remove ${tmpDir}: ${e.message}`);
+  }
 }
