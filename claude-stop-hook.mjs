@@ -110,7 +110,7 @@ process.stdin.on('end', async () => {
     // Loaded only now: opening the database can throw, and that must not fail Claude's stop.
     const hub = await import('./db.mjs');
     const hash = crypto.createHash('sha256')
-      .update(`${data.session_id || ''}:${assistantText.slice(0, 500)}`)
+      .update(`${data.session_id || ''}:${parsed.userPrompt}:${assistantText.slice(0, 500)}`)
       .digest('hex');
     if (hub.getSetting('last_hook_escalation', '') === hash) process.exit(0);
     hub.setSetting('last_hook_escalation', hash);

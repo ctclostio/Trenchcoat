@@ -280,6 +280,14 @@ try {
   ]);
   assert.equal(bulkyHandoff.tasks.length, 0);
 
+  // The same wording can refuse two different requests; the same stop is still escalated once
+  const sharedDb = path.join(tmpDir, 'hook-shared.db');
+  const askA = [userEntry('Ask A'), assistantEntry('m1', text(refusal))];
+  const askB = [...askA, userEntry('Ask B'), assistantEntry('m2', text(refusal))];
+  runHook(askA, { hookDb: sharedDb });
+  assert.deepEqual(runHook(askA, { hookDb: sharedDb }).tasks.map(t => t.title), ['Ask A']);
+  assert.deepEqual(runHook(askB, { hookDb: sharedDb }).tasks.map(t => t.title), ['Ask A', 'Ask B']);
+
   // 4. hub.mjs HTTP API test. A cap of -1 stops the dispatcher from starting any of the queued tasks.
   const emptyBin = path.join(tmpDir, 'empty-bin');
   fs.mkdirSync(emptyBin);
