@@ -239,10 +239,6 @@ function handoff({ fromTaskId, toAgent = 'auto', actor = 'user', reason = '', ex
   if (!AGENTS.includes(target)) throw new Error(`unknown target agent "${target}" (use ${AGENTS.join(', ')}, auto)`);
   if (target === orig.assignee && actor === 'system') return { exhausted: true, tried };
 
-  if (['queued', 'running'].includes(orig.status)) {
-    cancelTask(orig.id);
-  }
-
   const baseBody = stripHandoffSection(orig.body);
   const prevSnippet = String(orig.result || '').trim().slice(-1500);
   const contextLines = [
@@ -270,6 +266,9 @@ function handoff({ fromTaskId, toAgent = 'auto', actor = 'user', reason = '', ex
     tried,
     parent_task_id: orig.id,
   });
+  // An agent handing off the task it is running is not cancelled, which would kill it: the hub marks it handed_off when it exits.
+  const ownRun = orig.status === 'running' && actor === orig.assignee && target !== actor;
+  if (['queued', 'running'].includes(orig.status) && !ownRun) cancelTask(orig.id);
 
   const reasonNote = reason ? ` (${reason})` : '';
   post(actor === 'system' ? 'system' : actor, 'all', `Routed task #${orig.id} (${orig.assignee}) -> ${target} as task #${newId}${reasonNote}`, newId);

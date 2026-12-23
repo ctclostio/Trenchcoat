@@ -91,6 +91,20 @@ try {
   db.setTask(t1, { status: 'done', started: 1 });
   assert.equal(db.hasChildTask(t1), true);
 
+  // An agent handing off its own running task keeps running; anyone else rerouting it cancels it.
+  const runTask = () => {
+    const id = db.createTask({ creator: 'user', assignee: 'claude', title: 'Running' });
+    db.setTask(id, { status: 'running', started: Date.now() });
+    return id;
+  };
+  const own = runTask();
+  db.handoffTask({ fromTaskId: own, toAgent: 'codex', actor: 'claude' });
+  assert.equal(db.getTask(own).status, 'running');
+  assert.equal(db.hasChildTask(own), true);
+  const rerouted = runTask();
+  db.handoffTask({ fromTaskId: rerouted, toAgent: 'codex', actor: 'user' });
+  assert.equal(db.getTask(rerouted).status, 'cancelled');
+
   // 3. claude-stop-hook.mjs tests
   const transcriptPath = path.join(tmpDir, 'transcript.jsonl');
   const refusalLines = [

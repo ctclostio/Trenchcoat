@@ -105,18 +105,19 @@ function start(t) {
 
   const record = (cls, status, result) => {
     const current = hub.getTask(t.id);
+    // Checked first: rerouting a running task also cancels it, so that dispatch() stops the agent.
+    if (hub.hasChildTask(t.id)) {
+      const result = (r.out.trim() || r.log.trim() || 'handed off by agent').slice(-20000);
+      hub.setTask(t.id, { status: 'handed_off', result, failure_reason: r.routedByUser ? 'user_routed' : 'agent_handed_off', finished: Date.now() });
+      console.log(`task #${t.id} (${t.assignee}) handed_off`);
+      return;
+    }
+
     if (current?.status === 'cancelled') {
       const result = (r.out.trim() || r.log.trim() || 'cancelled').slice(-20000);
       hub.setTask(t.id, { status: 'cancelled', result, finished: Date.now() });
       hub.post(t.assignee, hub.replyTo(t), `Task #${t.id} "${t.title}" cancelled:\n${result.slice(-4000)}`, t.id);
       console.log(`task #${t.id} (${t.assignee}) cancelled`);
-      return;
-    }
-
-    if (hub.hasChildTask(t.id)) {
-      const result = (r.out.trim() || r.log.trim() || 'handed off by agent').slice(-20000);
-      hub.setTask(t.id, { status: 'handed_off', result, failure_reason: 'agent_handed_off', finished: Date.now() });
-      console.log(`task #${t.id} (${t.assignee}) handed_off`);
       return;
     }
 
@@ -251,6 +252,7 @@ const server = http.createServer(async (req, res) => {
           mode: body.mode || null,
         });
         if (result.exhausted) return json(res, 409, { error: `All agents already tried (${result.tried.join(' -> ')})`, ...result });
+        for (const r of running.values()) if (r.id === Number(hm[1])) r.routedByUser = true;
         return json(res, 200, result);
       }
 

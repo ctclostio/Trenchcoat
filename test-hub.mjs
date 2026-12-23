@@ -34,7 +34,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   } else if (act === 'handoff') {
     const { handoffTask } = await import(${JSON.stringify(path.join(root, 'db.mjs'))});
     handoffTask({ fromTaskId: Number(process.env.TRENCHCOAT_TASK_ID), actor: 'claude', reason: 'needs codex' });
-    await sleep(20000);
+    await sleep(2500); // longer than the hub takes to stop a cancelled agent
+    console.log('handed over');
   } else if (act === 'utf8') {
     const b = Buffer.from('caf\\u00e9 done');
     process.stdout.write(b.subarray(0, 4)); await sleep(300); process.stdout.write(b.subarray(4));
@@ -127,4 +128,21 @@ test('retrying a task that once fell back records the new result', posix, () => 
   await h.task(id + 1, 'done');
   await h.post(`/api/task/${id}/retry`);
   assert.equal((await h.until('retry to finish', s => s.tasks.find(t => t.id === id && t.finished))).status, 'done');
+}));
+
+test('an agent that hands off its own task may finish, and ends as handed_off', posix, () => withHub(async h => {
+  const { id } = await h.post('/api/task', { assignee: 'claude', title: 'T', body: 'claude=handoff' });
+  await h.task(id + 1, 'done');
+  await h.until('claude to stop', s => !s.agents.find(a => a.name === 'claude').running);
+  const { tasks } = await h.state();
+  assert.equal(tasks.find(t => t.id === id).status, 'handed_off');
+  assert.equal(tasks.find(t => t.id === id).failure_reason, 'agent_handed_off');
+  assert.equal(tasks.find(t => t.id === id).result, 'handed over'); // written after the handoff
+}));
+
+test('routing a running task from the dashboard marks it handed_off by the user', posix, () => withHub(async h => {
+  const { id } = await h.post('/api/task', { assignee: 'claude', title: 'T', body: 'claude=slow', cwd: h.dir });
+  await h.task(id, 'running');
+  await h.post(`/api/task/${id}/handoff`, { to: 'codex' });
+  assert.equal((await h.task(id, 'handed_off')).failure_reason, 'user_routed');
 }));
