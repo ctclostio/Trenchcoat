@@ -5,6 +5,7 @@ import path from 'node:path';
 import net from 'node:net';
 import { once } from 'node:events';
 import { spawn, spawnSync } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite';
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'trenchcoat-test-'));
 const dbPath = path.join(tmpDir, 'test.db');
@@ -194,6 +195,36 @@ try {
   assert.equal(hookRun3.stdout.trim(), '');
   assert.equal(db.tasks().length, countBefore + 1);
 
+  // Stop hook edge cases: each run gets its own transcript and, unless told otherwise, a fresh DB
+  const refusal = "I'm sorry, I cannot complete this task without browser access.";
+  const userEntry = (content, extra = {}) => ({ type: 'user', message: { role: 'user', content }, ...extra });
+  const assistantEntry = (id, ...content) => ({ type: 'assistant', message: { id, role: 'assistant', content } });
+  const toolUse = name => ({ type: 'tool_use', id: 't1', name, input: {} });
+  const toolResult = content => userEntry([{ type: 'tool_result', tool_use_id: 't1', content }]);
+  const text = t => ({ type: 'text', text: t });
+  let hookRuns = 0;
+  const runHook = (entries, { input = {}, env = {}, hookDb = path.join(tmpDir, `hook-${++hookRuns}.db`) } = {}) => {
+    const file = path.join(tmpDir, 'hook-transcript.jsonl');
+    fs.writeFileSync(file, entries.map(e => JSON.stringify(e)).join('\n') + '\n');
+    const r = spawnSync(process.execPath, [path.join(import.meta.dirname, 'claude-stop-hook.mjs')], {
+      input: JSON.stringify({ session_id: 's', transcript_path: file, cwd: tmpDir, stop_hook_active: false, ...input }),
+      env: { ...process.env, TRENCHCOAT_DB: hookDb, TRENCHCOAT_DISPATCHED: '', ...env },
+      encoding: 'utf8',
+    });
+    let created = [];
+    if (fs.existsSync(hookDb)) {
+      const conn = new DatabaseSync(hookDb);
+      created = conn.prepare('SELECT * FROM tasks ORDER BY id').all();
+      conn.close();
+    }
+    return { status: r.status, stdout: r.stdout, tasks: created };
+  };
+
+  // An unusable database must not turn into a hook error
+  const noDb = runHook([userEntry('Real ask'), assistantEntry('m1', text(refusal))], { hookDb: path.join(tmpDir, 'missing', 'x.db') });
+  assert.equal(noDb.status, 0);
+  assert.equal(noDb.stdout, '');
+
   // 4. hub.mjs HTTP API test. A cap of -1 stops the dispatcher from starting any of the queued tasks.
   const emptyBin = path.join(tmpDir, 'empty-bin');
   fs.mkdirSync(emptyBin);
@@ -308,7 +339,6 @@ try {
 
   // A second handoff replaces the handoff section of the first instead of stacking another one
   mcp('handoff.db', call(1, 'task_handoff', { title: 'T', body: 'BODY', to: 'codex', reason: 'first' }), call(2, 'task_handoff', { id: 1, to: 'antigravity', reason: 'second' }));
-  const { DatabaseSync } = await import('node:sqlite');
   const handoffDb = new DatabaseSync(path.join(tmpDir, 'handoff.db'));
   const bodies = handoffDb.prepare('SELECT body FROM tasks ORDER BY id').all().map(t => t.body);
   handoffDb.close();

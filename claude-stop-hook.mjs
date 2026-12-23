@@ -2,7 +2,6 @@
 // Claude Code Stop hook: detects refusals or capability blocks and escalates to Trenchcoat.
 import fs from 'node:fs';
 import crypto from 'node:crypto';
-import * as hub from './db.mjs';
 import { classifyOutcome } from './detect.mjs';
 
 function extractFromTranscript(transcriptPath) {
@@ -101,7 +100,7 @@ function extractFromTranscript(transcriptPath) {
 let raw = '';
 process.stdin.setEncoding('utf8');
 process.stdin.on('data', chunk => { raw += chunk; });
-process.stdin.on('end', () => {
+process.stdin.on('end', async () => {
   try {
     if (process.env.TRENCHCOAT_DISPATCHED === '1') process.exit(0);
     const data = JSON.parse(raw.replace(/^\uFEFF/, '') || '{}');
@@ -116,6 +115,8 @@ process.stdin.on('end', () => {
     const cls = classifyOutcome({ agent: 'claude', exitCode: 0, stdout: assistantText, log: assistantText });
     if (cls.outcome !== 'refused' && cls.outcome !== 'blocked') process.exit(0);
 
+    // Loaded only now: opening the database can throw, and that must not fail Claude's stop.
+    const hub = await import('./db.mjs');
     const hash = crypto.createHash('sha256')
       .update(`${data.session_id || ''}:${assistantText.slice(0, 500)}`)
       .digest('hex');
