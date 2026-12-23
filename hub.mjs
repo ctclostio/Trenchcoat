@@ -196,7 +196,7 @@ const json = (res, code, obj) => {
 const readBody = req => new Promise((resolve, reject) => {
   let s = '';
   req.setEncoding('utf8');
-  req.on('data', d => { s += d; if (s.length > 1e6) reject(new Error('body too large')); });
+  req.on('data', d => { if (s.length > 1e6) return; s += d; if (s.length > 1e6) reject(new Error('body too large')); });
   req.on('end', () => resolve(s));
   req.on('error', reject);
 });

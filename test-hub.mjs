@@ -170,3 +170,21 @@ test('UTF-8 characters split across chunks survive', posix, () => withHub(async 
   const { id } = await h.post('/api/task', { assignee: 'claude', title: 'T', body: 'claude=utf8', fallback: false });
   assert.equal((await h.task(id, 'done')).result, 'caf\u00e9 done');
 }));
+
+test('an oversized body is rejected without being buffered', () => withHub(async h => {
+  const size = 640 << 20; // more than the longest string V8 allows
+  const chunk = Buffer.alloc(1 << 20, 0x20);
+  let reply = '';
+  // A plain socket, because http.request stops sending once the early 400 arrives.
+  await new Promise(resolve => {
+    const s = net.connect(h.port, '127.0.0.1');
+    s.on('data', d => { reply += d; }).on('error', resolve).on('close', resolve);
+    s.write(`POST /api/post HTTP/1.1\r\nHost: 127.0.0.1:${h.port}\r\nContent-Type: application/json\r\nContent-Length: ${size}\r\n\r\n`);
+    let sent = 0;
+    const more = () => { while (sent < size) { sent += chunk.length; if (!s.write(chunk)) return s.once('drain', more); } s.end(); };
+    more();
+  });
+  assert.match(reply, /^HTTP\/1.1 400 /);
+  await sleep(200);
+  await h.state();
+}));
