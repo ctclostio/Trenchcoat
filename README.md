@@ -69,8 +69,8 @@ Controlled from the dashboard header (`Full capability` default, or `Safe mode`)
 | Agent | Full capability (default) | Safe mode |
 | --- | --- | --- |
 | `claude` | `--dangerously-skip-permissions --chrome` (full file/shell + Chrome browser extension) | `--permission-mode acceptEdits` |
-| `codex` | `--dangerously-bypass-approvals-and-sandbox` + approved `node_repl`/`cua_repl` (bundled browser & computer-use) | `--sandbox workspace-write` |
-| `antigravity` | `--dangerously-skip-permissions --mode auto` + MCP tools (including `chrome-devtools`) | `--mode accept-edits` (MCP only) |
+| `codex` | `--dangerously-bypass-approvals-and-sandbox` + auto-approved `trenchcoat` and `node_repl` MCP tools (bundled browser & computer-use) | `--sandbox workspace-write` |
+| `antigravity` | `--dangerously-skip-permissions --mode auto` + the MCP tools you configured in `agy` (add e.g. `chrome-devtools` there for browser control) | `--mode accept-edits` (file edits + `trenchcoat` MCP tools; no shell commands) |
 
 ## Automatic & Manual Routing
 
