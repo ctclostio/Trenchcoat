@@ -163,7 +163,7 @@ function render(s) {
     board.append(row);
     lastMsg = m.id;
   }
-  if (!lastMsg && !board.children.length) board.append(el('p', { className: 'empty' }, 'Nothing on the board yet.'));
+  if (!lastMsg) { if (!board.children.length) board.append(el('p', { className: 'empty' }, 'Nothing on the board yet.')); }
   else board.querySelector('.empty')?.remove();
   if (atBottom) board.scrollTop = board.scrollHeight;
 
