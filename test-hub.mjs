@@ -188,3 +188,26 @@ test('an oversized body is rejected without being buffered', () => withHub(async
   await sleep(200);
   await h.state();
 }));
+
+const alive = pid => { try { process.kill(pid, 0); return !/^State:\s+Z/m.test(fs.existsSync(`/proc/${pid}/status`) ? fs.readFileSync(`/proc/${pid}/status`, 'utf8') : ''); } catch { return false; } };
+const startTree = async h => {
+  const { id } = await h.post('/api/task', { assignee: 'claude', title: 'T', body: 'claude=tree', cwd: h.dir, fallback: false });
+  const pidFile = path.join(h.dir, 'pid');
+  await h.until('agent subprocess', () => fs.existsSync(pidFile) && fs.readFileSync(pidFile, 'utf8'));
+  return { id, pid: Number(fs.readFileSync(pidFile, 'utf8')) };
+};
+
+test('cancelling a task stops the processes its agent started', posix, () => withHub(async h => {
+  const { id, pid } = await startTree(h);
+  await h.post(`/api/task/${id}/cancel`);
+  await h.until('claude to stop', s => !s.agents.find(a => a.name === 'claude').running);
+  assert.equal(alive(pid), false);
+}));
+
+test('terminating the hub stops running agents', posix, () => withHub(async h => {
+  const { pid } = await startTree(h);
+  h.child.kill('SIGTERM');
+  await new Promise(r => h.child.once('exit', r));
+  await sleep(300);
+  assert.equal(alive(pid), false);
+}));

@@ -81,9 +81,11 @@ ${t.coordinate ? `You are the COORDINATOR for this task: split it into subtasks,
 const running = new Map(); // agent -> { id, child, out, log }
 let capWarned = false;
 
-const kill = child => process.platform === 'win32'
-  ? spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true })
-  : child.kill();
+// Stops an agent and everything it started. Off Windows each agent leads its own process group (see detached below).
+function kill(child) {
+  if (process.platform === 'win32') return spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true });
+  try { process.kill(-child.pid); } catch {} // already gone
+}
 
 function start(t) {
   const { cmd, args, stdin } = buildRunner(t, prompt(t));
@@ -142,7 +144,7 @@ function start(t) {
   // spawn() throws rather than emitting 'error' for some failures, e.g. cwd is a file or the prompt is too long for argv.
   let child;
   try {
-    child = r.child = spawn(cmd, args, { cwd, env, windowsHide: true });
+    child = r.child = spawn(cmd, args, { cwd, env, windowsHide: true, detached: process.platform !== 'win32' });
   } catch (e) {
     return finish(1, `could not start ${cmd}: ${e.message}`);
   }
@@ -283,4 +285,5 @@ server.listen(PORT, '127.0.0.1', () => {
   console.log(`Trenchcoat hub: http://127.0.0.1:${PORT}`);
   setInterval(dispatch, 1000);
 });
-process.on('SIGINT', () => { for (const r of running.values()) kill(r.child); process.exit(0); });
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP'])
+  process.on(sig, () => { for (const r of running.values()) kill(r.child); process.exit(0); });
