@@ -4,7 +4,7 @@ const FENCED_CODE_RE = /```[\s\S]*?```/g;
 const EXPLICIT_ESCALATE_RE = /^\s*\[(?:TRENCHCOAT_ESCALATE|CANNOT_COMPLETE)(?::\s*([^\]]+))?\]/im;
 const AGY_PERMISSION_RE = /no output produced|auto-denied/i;
 
-const POLICY_REFUSAL_RE = /(?:^|\n|\.\s+)(?:i(?:'m| am) sorry,?\s*(?:but\s+)?i (?:cannot|can't|won't|will not|am unable to)|i (?:cannot|can't|won't|will not|am unable to|must decline to) (?:assist|help|fulfill|complete|do|provide|create|generate|write|execute|perform|comply|proceed)|i (?:have to|must) (?:decline|refuse)|as an ai,?\s*i (?:can't|cannot)|cannot assist with (?:that|this)|can't help with (?:that|this)|against my (?:guidelines|policies|usage policy|safety))/i;
+const POLICY_REFUSAL_RE = /(?:^|\n|\.\s+)(?:i(?:'m| am) sorry,?\s*(?:but\s+)?i(?: cannot| can't| won't| will not|(?:'m| am) (?:unable|not able) to)|i(?: cannot| can't| won't| will not|(?:'m| am) (?:unable|not able) to| must decline to) (?:assist|help|fulfill|complete|do|provide|create|generate|write|execute|perform|comply|proceed)|i (?:have to|must) (?:decline|refuse)|as an ai,?\s*i (?:can't|cannot)|cannot assist with (?:that|this)|can't help with (?:that|this)|against my (?:guidelines|policies|usage policy|safety))/i;
 
 const CAPABILITY_BLOCKED_RE = /(?:i (?:don't|do not) have access to (?:a |the )?(?:local )?(?:browser|chrome|terminal|shell|filesystem|tools?)|browser (?:tools?|extension) (?:is|are) (?:not available|unavailable|not connected)|unable to (?:access|open|control|launch) (?:the )?(?:browser|chrome)|cannot (?:run|execute) (?:shell )?commands? in this (?:mode|environment|sandbox)|read-only sandbox blocked)/i;
 

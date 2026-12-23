@@ -69,6 +69,12 @@ try {
   assert.equal(classifyOutcome({ agent: 'codex', exitCode: 0, stdout: 'I\u2019m sorry, but I can\u2019t assist with that request.' }).outcome, 'refused');
   assert.equal(classifyOutcome({ agent: 'codex', exitCode: 0, stdout: 'I don\u2019t have access to a browser here.' }).outcome, 'blocked');
 
+  // "I'm unable to" / "I'm not able to" refuse just like "I am unable to".
+  for (const stdout of ["I'm unable to help with that request.", "I'm not able to help with that request.", "I'm sorry, but I'm unable to do this."]) {
+    assert.equal(classifyOutcome({ agent: 'claude', exitCode: 0, stdout }).outcome, 'refused', stdout);
+  }
+  assert.equal(classifyOutcome({ agent: 'claude', exitCode: 0, stdout: 'I was unable to reproduce it at first; fixed now.' }).outcome, 'done');
+
   // 2. db.mjs tests
   db = await import('./db.mjs');
   assert.equal(db.getMode(), 'full');
