@@ -154,6 +154,8 @@ function start(t) {
   child.stdin.on('error', () => {});
   child.stdin.end(stdin ?? '');
   child.on('close', code => finish(code ?? 1, `exit code ${code}`));
+  // 'close' waits for every holder of the output pipes. A server the agent left in the background keeps them open for good.
+  child.on('exit', code => setTimeout(finish, 2000, code ?? 1, `exit code ${code}`));
   console.log(`task #${t.id} -> ${t.assignee} [${t.mode || 'full'}]: ${t.title}`);
 }
 

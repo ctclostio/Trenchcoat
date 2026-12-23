@@ -151,6 +151,15 @@ try {
       assert.match(received('codex', id).join('\n'), /hub restarted/);
     }
 
+    // A background process left by the agent does not keep its task running.
+    {
+      stub('claude', 'sleep 8 &\necho ok');
+      const id = add();
+      await becomes(id, 'running');
+      await until('task finished', () => db.getTask(id).status === 'done', 6000);
+      assert.equal(db.getTask(id).result, 'ok');
+    }
+
     h.child.kill('SIGINT');
   }
 
