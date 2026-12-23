@@ -2,6 +2,7 @@
 // The hub runs stub agents from a temp folder, never the real CLIs.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -50,7 +51,7 @@ try {
   {
     db.touch('claude');
     const readers = [1, 2, 3].map(() => evalDb(
-      'const ids = []; for (const end = Date.now() + 1200; Date.now() < end;) ids.push(...hub.inbox("claude").map(m => m.id)); console.log(JSON.stringify(ids));'));
+      'const ids = []; for (const end = Date.now() + 1200; Date.now() < end;) { ids.push(...hub.inbox("claude").map(m => m.id)); await new Promise(r => setTimeout(r, 1)); } console.log(JSON.stringify(ids));'));
     const posted = [];
     for (const end = Date.now() + 1100; Date.now() < end; await sleep(1)) posted.push(db.post('codex', 'claude', 'hello'));
     for (const r of readers) assert.equal(await r.exited, 0, r.err);
@@ -65,12 +66,49 @@ try {
       'const ids = []; for (let t; (t = hub.nextQueued("claude"));) if (hub.claimTask(t.id)) ids.push(t.id); console.log(JSON.stringify(ids));'));
     for (const c of claimers) assert.equal(await c.exited, 0, c.err);
     assert.deepEqual(claimers.flatMap(c => JSON.parse(c.out)).sort((a, b) => a - b), ids);
-    for (const id of ids) db.setTask(id, { status: 'done' });
+    for (const id of ids) db.setTask(id, { status: 'done', started: null }); // null keeps them out of the hub's hourly cap
 
     const id = db.createTask({ creator: 'user', assignee: 'claude', title: 'cancelled before start' });
     db.cancelTask(id);
     assert.equal(db.claimTask(id), false);
     assert.equal(db.getTask(id).status, 'cancelled');
+  }
+
+  // Hub tests: every agent CLI is a shell stub that runs `script`. Needs a POSIX shell.
+  if (process.platform !== 'win32') {
+    const bin = path.join(tmpDir, 'bin');
+    fs.mkdirSync(bin);
+    const stub = (cli, script) => fs.writeFileSync(path.join(bin, cli), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+    for (const cli of ['claude', 'codex', 'agy']) stub(cli, 'echo ok');
+
+    const port = await new Promise(resolve => {
+      const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)); });
+    });
+    const startHub = async () => {
+      const h = node([path.join(here, 'hub.mjs')], { TRENCHCOAT_PORT: String(port), PATH: `${bin}:/usr/bin:/bin` });
+      await until('hub is up', () => { assert.equal(h.child.exitCode, null, h.err); return h.out.includes('Trenchcoat hub:'); });
+      return h;
+    };
+    const add = opts => db.createTask({ creator: 'codex', assignee: 'claude', title: 'hub test', fallback: false, ...opts });
+    const becomes = (id, status) => until(`task #${id} is ${status}`, () => db.getTask(id).status === status);
+    const received = (agent, id) => db.inbox(agent).filter(m => m.task_id === id).map(m => m.body);
+    let h = await startHub();
+
+    // The result of an automatic fallback reaches whoever asked for the task.
+    {
+      stub('claude', 'exit 3');
+      const id = add({ fallback: true });
+      await until('fallback finished', () => db.tasks('done').some(t => t.parent_task_id === id));
+      const child = db.tasks().find(t => t.parent_task_id === id);
+      await until('result posted', () => db.history().some(m => m.task_id === child.id && m.sender === child.assignee));
+      assert.ok(received('codex', child.id).some(b => /done:\nok/.test(b)));
+      assert.equal(h.child.exitCode, null, h.err);
+
+      const old = db.createTask({ creator: 'system', assignee: 'codex', title: 'row from an older version' });
+      await until('old row reported', () => db.history().some(m => m.task_id === old && m.recipient === 'user'));
+    }
+
+    h.child.kill('SIGINT');
   }
 
   console.log('ALL TRENCHCOAT CONCURRENCY TESTS PASSED');

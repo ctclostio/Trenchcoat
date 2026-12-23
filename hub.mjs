@@ -75,7 +75,7 @@ ${t.body}
 Use the trenchcoat MCP tools: inbox (messages for you), post (talk to another agent or the user), history (the shared board), task_handoff (route this task to another agent).
 ${LIMITS[mode][t.assignee]}
 If you refuse, lack a required tool/browser capability, or cannot complete this task, either call task_handoff(id=${t.id}, to="auto", reason="...") or begin your reply with [TRENCHCOAT_ESCALATE: <short reason>].
-${t.coordinate ? `You are the COORDINATOR for this task: split it into subtasks, delegate them to the other agents with task_create (they see only what you write in the task), follow each with task_wait, steer with post or task_cancel, then merge the results. Capabilities in ${mode} mode:\n${teamSummary(mode)}\n` : ''}Your final answer is recorded as the task result and sent to ${t.creator}.`;
+${t.coordinate ? `You are the COORDINATOR for this task: split it into subtasks, delegate them to the other agents with task_create (they see only what you write in the task), follow each with task_wait, steer with post or task_cancel, then merge the results. Capabilities in ${mode} mode:\n${teamSummary(mode)}\n` : ''}Your final answer is recorded as the task result and sent to ${hub.replyTo(t)}.`;
 };
 
 const running = new Map(); // agent -> { id, child, out, log }
@@ -105,7 +105,7 @@ function start(t) {
     if (current?.status === 'cancelled') {
       const result = (r.out.trim() || r.log.trim() || 'cancelled').slice(-20000);
       hub.setTask(t.id, { status: 'cancelled', result, finished: Date.now() });
-      hub.post(t.assignee, t.creator, `Task #${t.id} "${t.title}" cancelled:\n${result.slice(-4000)}`, t.id);
+      hub.post(t.assignee, hub.replyTo(t), `Task #${t.id} "${t.title}" cancelled:\n${result.slice(-4000)}`, t.id);
       console.log(`task #${t.id} (${t.assignee}) cancelled`);
       return;
     }
@@ -122,7 +122,7 @@ function start(t) {
     const result = ((cls.outcome === 'done' && r.out.trim()) || r.out.trim() || r.log.trim() || note || `exit code ${code}`).slice(-20000);
 
     hub.setTask(t.id, { status, result, failure_reason: cls.reason, finished: Date.now() });
-    hub.post(t.assignee, t.creator, `Task #${t.id} "${t.title}" ${status}${cls.reason ? ` (${cls.reason})` : ''}:\n${result.slice(-4000)}`, t.id);
+    hub.post(t.assignee, hub.replyTo(t), `Task #${t.id} "${t.title}" ${status}${cls.reason ? ` (${cls.reason})` : ''}:\n${result.slice(-4000)}`, t.id);
     console.log(`task #${t.id} (${t.assignee}) ${status}${cls.reason ? ` [${cls.reason}]` : ''}`);
 
     if (cls.outcome !== 'done' && t.fallback && hub.getAutoFallback()) {

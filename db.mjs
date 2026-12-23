@@ -185,6 +185,9 @@ export function createTask({
   ).lastInsertRowid);
 }
 
+// Who gets a task's result. Older auto-fallback rows have creator 'system', which has no inbox.
+export const replyTo = task => (PARTIES.includes(task.creator) ? task.creator : 'user');
+
 export const getTask = id => all('SELECT * FROM tasks WHERE id=?', Number(id))[0];
 export const tasks = (status) => status
   ? all('SELECT * FROM tasks WHERE status=? ORDER BY id DESC LIMIT 50', status)
@@ -245,7 +248,7 @@ export function handoffTask({ fromTaskId, toAgent = 'auto', actor = 'user', reas
   }
 
   const newId = createTask({
-    creator: actor,
+    creator: orig.creator, // the result goes to whoever asked for the work, not to whoever rerouted it
     assignee: target,
     title: orig.title,
     body: newBody,

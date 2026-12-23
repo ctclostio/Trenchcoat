@@ -80,6 +80,11 @@ try {
   assert.equal(h3.exhausted, true);
   assert.deepEqual(h3.tried, ['claude', 'antigravity', 'codex']);
 
+  // Results are posted to a task's creator, so a handoff keeps the original one, whoever does it.
+  assert.equal(db.getTask(h1.id).creator, 'user');
+  assert.equal(db.getTask(h2.id).creator, 'user');
+  assert.equal(db.getTask(db.handoffTask({ fromTaskId: h2.id, toAgent: 'claude', actor: 'codex' }).id).creator, 'user');
+
   // 3. claude-stop-hook.mjs tests
   const transcriptPath = path.join(tmpDir, 'transcript.jsonl');
   const refusalLines = [
