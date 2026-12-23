@@ -155,6 +155,7 @@ function render(s) {
 
   const board = $('board');
   const atBottom = board.scrollHeight - board.scrollTop - board.clientHeight < 40;
+  if ((s.messages.at(-1)?.id ?? 0) < lastMsg) { board.replaceChildren(); lastMsg = 0; } // the hub has a new database
   for (const m of s.messages.filter(m => m.id > lastMsg)) {
     const row = el('div', { className: 'msg' },
       el('div', { className: 'meta' }, el('b', {}, label(m.sender)), ` → ${label(m.recipient)} · ${time(m.ts)}${m.task_id ? ` · task #${m.task_id}` : ''}`),

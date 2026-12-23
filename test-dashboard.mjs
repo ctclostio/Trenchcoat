@@ -88,3 +88,13 @@ test('an empty board keeps its placeholder on every poll', async () => {
   assert.doesNotMatch(page.ids.board.textContent, /Nothing on the board/);
   assert.match(page.ids.board.textContent, /message 1/);
 });
+
+test('the board starts over when the hub comes back with a new database', async () => {
+  const page = await openPage();
+  page.state.messages = [message(7, { body: 'old board' }), message(8)];
+  await page.tick();
+  page.state.messages = [message(1, { body: 'new board' })];
+  await page.tick();
+  assert.match(page.ids.board.textContent, /new board/);
+  assert.doesNotMatch(page.ids.board.textContent, /old board/);
+});
