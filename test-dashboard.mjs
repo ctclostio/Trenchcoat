@@ -181,3 +181,42 @@ test('task cards follow the hub: new, changed and dropped tasks', async () => {
   await page.tick();
   assert.match(tasks.textContent, /^No tasks yet/);
 });
+
+test('a double press starts one task, not two', async () => {
+  const page = await openPage();
+  page.state.tasks = [task(1, { status: 'done', result: 'ok' })];
+  await page.tick();
+  const route = page.button('Route → Antigravity');
+  route.click(1);
+  route.click(0); // Enter on the focused button, request still under way
+  await settle();
+  route.click(2); // second half of a double click, request already answered
+  await settle();
+  assert.equal(page.posts.length, 1);
+  route.click(1); // a new click on purpose
+  await settle();
+  assert.equal(page.posts.length, 2);
+
+  page.posts.length = 0;
+  page.ids.body.value = 'do it';
+  const submit = () => page.ids.compose.onsubmit({ preventDefault() {} });
+  submit();
+  submit();
+  await settle();
+  assert.equal(page.posts.length, 1);
+  assert.equal(page.ids.body.value, '');
+  page.ids.body.value = 'and this';
+  submit();
+  await settle();
+  assert.equal(page.posts.length, 2);
+});
+
+test('a refused Cancel or Run again shows why', async () => {
+  const page = await openPage();
+  page.state.tasks = [task(1, { status: 'done', result: 'ok' })];
+  await page.tick();
+  page.fail = url => url.endsWith('/retry') && { error: 'task is not finished' };
+  await page.button('Run again').click()?.catch?.(() => {});
+  await settle();
+  assert.equal(page.ids.hint.textContent, 'task is not finished');
+});

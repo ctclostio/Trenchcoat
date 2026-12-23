@@ -214,6 +214,18 @@ function renderTasks(tasks) {
   });
 }
 
+// One request per press: a double click would start two runs, or run a task again right after cancelling it.
+function taskAction(path, body) {
+  let busy = false;
+  return e => {
+    if (busy || e.detail > 1) return;
+    busy = true;
+    return api(path, body).then(tick)
+      .catch(err => { $('hint').textContent = err.message; })
+      .finally(() => { busy = false; });
+  };
+}
+
 function taskCard(t) {
   const active = ['queued', 'running'].includes(t.status);
   const others = AGENTS.filter(a => a !== t.assignee);
@@ -228,14 +240,12 @@ function taskCard(t) {
 
   const routeButtons = others.map(agent =>
     el('button', {
-      onclick: () => api(`/api/task/${t.id}/handoff`, { to: agent, reason: 'Routed by user from dashboard' })
-        .then(tick)
-        .catch(err => { $('hint').textContent = err.message; }),
+      onclick: taskAction(`/api/task/${t.id}/handoff`, { to: agent, reason: 'Routed by user from dashboard' }),
     }, `Route → ${label(agent)}`)
   );
 
   const primaryBtn = el('button', {
-    onclick: () => api(`/api/task/${t.id}/${active ? 'cancel' : 'retry'}`, {}).then(tick),
+    onclick: taskAction(`/api/task/${t.id}/${active ? 'cancel' : 'retry'}`, {}),
   }, active ? 'Cancel' : 'Run again');
 
   const summary = el('summary', {}, el('span', { className: `badge ${t.status}` }, t.status), `#${t.id} ${t.title}`);
@@ -261,8 +271,11 @@ const saveSettings = patch => api('/api/settings', patch).then(tick).catch(err =
   $('hint').textContent = err.message;
 });
 
+let sending = false;
 $('compose').onsubmit = async e => {
   e.preventDefault();
+  if (sending) return;
+  sending = true;
   const to = $('to').value, mode = $('mode').value, body = $('body').value.trim(), cwd = $('cwd').value.trim();
   const hint = $('hint');
   try {
@@ -279,6 +292,7 @@ $('compose').onsubmit = async e => {
     $('body').value = '';
     hint.textContent = 'Sent.';
   } catch (err) { hint.textContent = err.message; }
+  sending = false;
   tick();
 };
 
