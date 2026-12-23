@@ -222,6 +222,24 @@ try {
     await apiHub.stop();
   }
 
+  // 5. mcp.mjs stdio protocol tests
+  const mcp = (dbName, ...lines) => {
+    const r = spawnSync(process.execPath, [path.join(import.meta.dirname, 'mcp.mjs'), 'claude'], {
+      input: lines.map(l => typeof l === 'string' ? l : JSON.stringify(l)).join('\n') + '\n',
+      env: { ...process.env, TRENCHCOAT_DB: path.join(tmpDir, dbName) },
+      encoding: 'utf8',
+    });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.split('\n').filter(Boolean).map(l => JSON.parse(l));
+  };
+  const call = (id, name, args) => ({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } });
+  const byId = (replies, id) => replies.find(r => r.id === id);
+
+  // U+2028 is legal unescaped in JSON, so it must not split a message in two
+  const sep = mcp('sep.db', call(1, 'post', { to: 'user', body: 'a\u2028b' }), call(2, 'history', {}));
+  assert.equal(byId(sep, 1)?.result.content[0].text, 'sent as message #1');
+  assert.ok(byId(sep, 2).result.content[0].text.endsWith('a\u2028b'));
+
   console.log('ALL TRENCHCOAT ROUTING TESTS PASSED');
 } finally {
   // Close our handle first: Windows cannot delete an open database file.

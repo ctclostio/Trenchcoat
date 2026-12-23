@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 // Trenchcoat MCP server (stdio). Each agent runs its own copy: node mcp.mjs <claude|codex|antigravity>
-import readline from 'node:readline';
 import * as hub from './db.mjs';
 
 const me = process.argv[2];
@@ -160,7 +159,15 @@ const tools = {
 
 const send = m => process.stdout.write(JSON.stringify(m) + '\n');
 
-readline.createInterface({ input: process.stdin }).on('line', async line => {
+// Messages are split on \n only: readline also splits on U+2028/U+2029, which are legal unescaped inside JSON strings.
+let pending = '';
+process.stdin.setEncoding('utf8').on('data', chunk => {
+  const lines = (pending + chunk).split('\n');
+  pending = lines.pop();
+  lines.forEach(onLine);
+}).on('end', () => { if (pending) onLine(pending); });
+
+async function onLine(line) {
   let m;
   try { m = JSON.parse(line); } catch { return; }
   if (m.id === undefined || !m.method) return; // notifications and responses need no reply
@@ -190,4 +197,4 @@ readline.createInterface({ input: process.stdin }).on('line', async line => {
     }
   }
   send({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: `Method not found: ${m.method}` } });
-});
+}
