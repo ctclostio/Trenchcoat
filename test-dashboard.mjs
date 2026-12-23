@@ -133,3 +133,51 @@ test('a setting that could not be saved goes back to what the hub has', async ()
   assert.equal(hint.textContent, 'database is locked');
   assert.equal(modeSetting.value, 'full');
 });
+
+test('live output of a running task leaves the task cards in place', async () => {
+  const page = await openPage();
+  const { tasks } = page.ids;
+  page.state.tasks = [task(2, { status: 'running', live: 'line 1' }), task(1, { status: 'done', result: 'fine' })];
+  await page.tick();
+  const cancel = page.button('Cancel');
+  const [live, result] = tasks.all().filter(e => e.tag === 'pre');
+  cancel.focus();
+  result.scrollTop = 30;
+  Object.assign(live, { scrollHeight: 500, clientHeight: 260, scrollTop: 100 });
+  page.state.tasks[0].live = 'line 1\nline 2';
+  await page.tick();
+  assert.equal(page.button('Cancel'), cancel);
+  assert.equal(page.document.activeElement, cancel);
+  assert.equal(live.textContent, 'line 1\nline 2');
+  assert.equal(live.scrollTop, 100);
+  assert.equal(result.scrollTop, 30);
+
+  live.scrollTop = 240; // at the end: follow the output
+  page.state.tasks[0].live += '\nline 3';
+  await page.tick();
+  assert.equal(live.scrollTop, 500);
+});
+
+test('task cards follow the hub: new, changed and dropped tasks', async () => {
+  const page = await openPage();
+  const { tasks } = page.ids;
+  const summaries = () => tasks.all().filter(e => e.tag === 'summary').map(e => e.textContent);
+  assert.match(tasks.textContent, /No tasks yet/);
+  page.state.tasks = [task(1, { status: 'running', live: 'working' })];
+  await page.tick();
+  assert.deepEqual(summaries(), ['running#1 Task 1']);
+  assert.doesNotMatch(tasks.textContent, /No tasks yet/);
+  page.button('Cancel').focus();
+  page.state.tasks = [task(3), task(2), task(1, { status: 'done', result: 'all good' })];
+  await page.tick();
+  assert.deepEqual(summaries(), ['queued#3 Task 3', 'queued#2 Task 2', 'done#1 Task 1']);
+  assert.match(tasks.textContent, /all good/);
+  assert.doesNotMatch(tasks.textContent, /working/);
+  assert.equal(page.document.activeElement.textContent, 'done#1 Task 1');
+  page.state.tasks = [task(4), task(3), task(2)];
+  await page.tick();
+  assert.deepEqual(summaries(), ['queued#4 Task 4', 'queued#3 Task 3', 'queued#2 Task 2']);
+  page.state.tasks = [];
+  await page.tick();
+  assert.match(tasks.textContent, /^No tasks yet/);
+});

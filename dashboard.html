@@ -137,8 +137,9 @@ const color = who => `var(--${['claude', 'codex', 'antigravity', 'user'].include
 const time = ts => new Date(ts).toLocaleString([], { dateStyle: 'medium', timeStyle: 'medium' });
 const ago = ts => { const s = (Date.now() - ts) / 1000; return s < 60 ? 'just now' : s < 3600 ? `${Math.floor(s / 60)}m ago` : `${Math.floor(s / 3600)}h ago`; };
 
-let lastMsg = 0, lastTasks = '', taskFallbackTouched = false, settings = null;
+let lastMsg = 0, taskFallbackTouched = false, settings = null;
 const open = new Set();
+const cards = new Map(); // task id -> { sig, card, summary, pre }
 
 // Leaves the control in use alone, unless `force` is set.
 function showSettings(cfg, force) {
@@ -178,44 +179,77 @@ function render(s) {
   else board.querySelector('.empty')?.remove();
   if (atBottom) board.scrollTop = board.scrollHeight;
 
-  const sig = JSON.stringify(s.tasks);
-  if (sig === lastTasks) return;
-  lastTasks = sig;
-  $('tasks').replaceChildren(...(s.tasks.length ? s.tasks.map(t => {
-    const active = ['queued', 'running'].includes(t.status);
-    const others = AGENTS.filter(a => a !== t.assignee);
-    const metaParts = [
-      `${label(t.creator)} → ${label(t.assignee)}${t.coordinate ? ' (coordinator)' : ''}`,
-      t.mode ? `${t.mode}` : null,
-      t.parent_task_id ? `from #${t.parent_task_id}` : null,
-      t.failure_reason ? `reason: ${t.failure_reason}` : null,
-      time(t.ts),
-      t.cwd || null,
-    ].filter(Boolean).join(' · ');
+  renderTasks(s.tasks);
+}
 
-    const routeButtons = others.map(agent =>
-      el('button', {
-        onclick: () => api(`/api/task/${t.id}/handoff`, { to: agent, reason: 'Routed by user from dashboard' })
-          .then(tick)
-          .catch(err => { $('hint').textContent = err.message; }),
-      }, `Route → ${label(agent)}`)
-    );
+// Changes only what differs: redrawing a card drops keyboard focus, scroll position and a click in progress,
+// and a running task has new output on almost every poll.
+function renderTasks(tasks) {
+  const box = $('tasks');
+  const ids = new Set(tasks.map(t => t.id));
+  for (const [id, c] of cards) if (!ids.has(id)) { c.card.remove(); cards.delete(id); }
+  if (!tasks.length) {
+    if (!box.children.length) box.append(el('p', { className: 'empty' }, 'No tasks yet. Send one from the board.'));
+    return;
+  }
+  box.querySelector('.empty')?.remove();
+  tasks.forEach(({ live, ...t }, i) => {
+    const sig = JSON.stringify(t);
+    let c = cards.get(t.id);
+    if (c?.sig !== sig) {
+      const next = { sig, ...taskCard(t) };
+      if (c) {
+        const focused = c.card.contains(document.activeElement);
+        c.card.replaceWith(next.card);
+        if (focused) next.summary.focus({ preventScroll: true });
+      } else box.insertBefore(next.card, box.children[i] ?? null);
+      cards.set(t.id, c = next);
+    }
+    const { pre } = c, text = live || t.result || '';
+    if (pre.textContent === text) return;
+    const follow = live && pre.scrollHeight - pre.scrollTop - pre.clientHeight < 40;
+    pre.hidden = !text;
+    pre.textContent = text;
+    if (follow) pre.scrollTop = pre.scrollHeight;
+  });
+}
 
-    const primaryBtn = el('button', {
-      onclick: () => api(`/api/task/${t.id}/${active ? 'cancel' : 'retry'}`, {}).then(tick),
-    }, active ? 'Cancel' : 'Run again');
+function taskCard(t) {
+  const active = ['queued', 'running'].includes(t.status);
+  const others = AGENTS.filter(a => a !== t.assignee);
+  const metaParts = [
+    `${label(t.creator)} → ${label(t.assignee)}${t.coordinate ? ' (coordinator)' : ''}`,
+    t.mode ? `${t.mode}` : null,
+    t.parent_task_id ? `from #${t.parent_task_id}` : null,
+    t.failure_reason ? `reason: ${t.failure_reason}` : null,
+    time(t.ts),
+    t.cwd || null,
+  ].filter(Boolean).join(' · ');
 
-    const details = el('details', { open: open.has(t.id) },
-      el('summary', {}, el('span', { className: `badge ${t.status}` }, t.status), `#${t.id} ${t.title}`),
-      el('div', { className: 'meta' }, metaParts),
-      el('div', { className: 'body' }, t.body),
-      ...(t.live || t.result ? [el('pre', {}, t.live || t.result)] : []),
-      el('div', { className: 'actions' }, primaryBtn, ...routeButtons));
-    details.ontoggle = () => details.open ? open.add(t.id) : open.delete(t.id);
-    const card = el('div', { className: 'task' }, details);
-    card.style.setProperty('--c', color(t.assignee));
-    return card;
-  }) : [el('p', { className: 'empty' }, 'No tasks yet. Send one from the board.')]));
+  const routeButtons = others.map(agent =>
+    el('button', {
+      onclick: () => api(`/api/task/${t.id}/handoff`, { to: agent, reason: 'Routed by user from dashboard' })
+        .then(tick)
+        .catch(err => { $('hint').textContent = err.message; }),
+    }, `Route → ${label(agent)}`)
+  );
+
+  const primaryBtn = el('button', {
+    onclick: () => api(`/api/task/${t.id}/${active ? 'cancel' : 'retry'}`, {}).then(tick),
+  }, active ? 'Cancel' : 'Run again');
+
+  const summary = el('summary', {}, el('span', { className: `badge ${t.status}` }, t.status), `#${t.id} ${t.title}`);
+  const pre = el('pre', { hidden: true });
+  const details = el('details', { open: open.has(t.id) },
+    summary,
+    el('div', { className: 'meta' }, metaParts),
+    el('div', { className: 'body' }, t.body),
+    pre,
+    el('div', { className: 'actions' }, primaryBtn, ...routeButtons));
+  details.ontoggle = () => details.open ? open.add(t.id) : open.delete(t.id);
+  const card = el('div', { className: 'task' }, details);
+  card.style.setProperty('--c', color(t.assignee));
+  return { card, summary, pre };
 }
 
 const tick = () => api('/api/state').then(s => { $('offline').hidden = true; render(s); }, () => { $('offline').hidden = false; });
