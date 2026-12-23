@@ -192,6 +192,10 @@ export const tasks = (status) => status
 export const nextQueued = agent => all("SELECT * FROM tasks WHERE assignee=? AND status='queued' ORDER BY id LIMIT 1", agent)[0];
 export const startedSince = ts => all('SELECT COUNT(*) n FROM tasks WHERE started>=?', ts)[0].n;
 
+// Moves a queued task to running; false if it was cancelled or taken since it was read.
+export const claimTask = id =>
+  run("UPDATE tasks SET status='running', started=?, result=NULL, failure_reason=NULL WHERE id=? AND status='queued'", Date.now(), Number(id)).changes > 0;
+
 // `fields` keys come from our own code, never from callers.
 export function setTask(id, fields) {
   const keys = Object.keys(fields);

@@ -58,6 +58,21 @@ try {
     assert.deepEqual(got.sort((a, b) => a - b), posted);
   }
 
+  // 3. Only one process gets a queued task, and a cancelled one is not started.
+  {
+    const ids = Array.from({ length: 200 }, (_, i) => db.createTask({ creator: 'user', assignee: 'claude', title: `claim ${i}` }));
+    const claimers = [1, 2, 3].map(() => evalDb(
+      'const ids = []; for (let t; (t = hub.nextQueued("claude"));) if (hub.claimTask(t.id)) ids.push(t.id); console.log(JSON.stringify(ids));'));
+    for (const c of claimers) assert.equal(await c.exited, 0, c.err);
+    assert.deepEqual(claimers.flatMap(c => JSON.parse(c.out)).sort((a, b) => a - b), ids);
+    for (const id of ids) db.setTask(id, { status: 'done' });
+
+    const id = db.createTask({ creator: 'user', assignee: 'claude', title: 'cancelled before start' });
+    db.cancelTask(id);
+    assert.equal(db.claimTask(id), false);
+    assert.equal(db.getTask(id).status, 'cancelled');
+  }
+
   console.log('ALL TRENCHCOAT CONCURRENCY TESTS PASSED');
 } finally {
   for (const c of children) if (c.exitCode === null) c.kill('SIGKILL');

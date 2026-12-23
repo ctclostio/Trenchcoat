@@ -92,7 +92,6 @@ function start(t) {
   const child = spawn(cmd, args, { cwd, env, windowsHide: true });
   const r = { id: t.id, child, out: '', log: '' };
   running.set(t.assignee, r);
-  hub.setTask(t.id, { status: 'running', started: Date.now(), result: null, failure_reason: null });
   child.stdout.on('data', d => { r.out += d; r.log += d; });
   child.stderr.on('data', d => { r.log += d; });
   child.stdin.on('error', () => {});
@@ -156,7 +155,7 @@ function dispatch() {
       return;
     }
     capWarned = false;
-    start(t);
+    if (hub.claimTask(t.id)) start(t);
   }
 }
 
