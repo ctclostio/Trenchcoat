@@ -85,6 +85,13 @@ try {
   mcp(fullId, 'task_create', sub);
   assert.deepEqual([newest().title, newest().mode], ['sub', 'full']);
 
+  // Agent output with many blank lines must not stall the hub (this took over 8 s when the scan was quadratic).
+  const { classifyOutcome } = await import('./detect.mjs');
+  const began = Date.now();
+  assert.equal(classifyOutcome({ agent: 'codex', stdout: `${'\n'.repeat(80000)}ok` }).outcome, 'done');
+  assert.ok(Date.now() - began < 2000);
+  assert.equal(classifyOutcome({ agent: 'codex', stdout: 'a\n\n \t[TRENCHCOAT_ESCALATE: why]' }).reason, 'why');
+
 } finally {
   hubChild.kill();
   try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {}
