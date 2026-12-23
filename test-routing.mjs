@@ -75,6 +75,10 @@ try {
   }
   assert.equal(classifyOutcome({ agent: 'claude', exitCode: 0, stdout: 'I was unable to reproduce it at first; fixed now.' }).outcome, 'done');
 
+  // A marker quoted in a code block is documentation, not an escalation.
+  const quotedMarker = 'Added to the README:\n```\n[TRENCHCOAT_ESCALATE: <short reason>]\n```\nDone.';
+  assert.equal(classifyOutcome({ agent: 'claude', exitCode: 0, stdout: quotedMarker }).outcome, 'done');
+
   // 2. db.mjs tests
   db = await import('./db.mjs');
   assert.equal(db.getMode(), 'full');

@@ -21,7 +21,7 @@ export function classifyOutcome({ agent, exitCode = 0, stdout = '', log = '' } =
   const out = String(stdout ?? '');
   const fullLog = String(log ?? '');
 
-  const explicit = out.match(EXPLICIT_ESCALATE_RE);
+  const explicit = stripCodeBlocks(out).match(EXPLICIT_ESCALATE_RE);
   if (explicit) {
     return {
       outcome: 'blocked',
