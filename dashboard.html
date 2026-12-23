@@ -137,17 +137,24 @@ const color = who => `var(--${['claude', 'codex', 'antigravity', 'user'].include
 const time = ts => new Date(ts).toLocaleString([], { dateStyle: 'medium', timeStyle: 'medium' });
 const ago = ts => { const s = (Date.now() - ts) / 1000; return s < 60 ? 'just now' : s < 3600 ? `${Math.floor(s / 60)}m ago` : `${Math.floor(s / 3600)}h ago`; };
 
-let lastMsg = 0, lastTasks = '', taskFallbackTouched = false;
+let lastMsg = 0, lastTasks = '', taskFallbackTouched = false, settings = null;
 const open = new Set();
+
+// Leaves the control in use alone, unless `force` is set.
+function showSettings(cfg, force) {
+  settings = cfg;
+  const free = id => force || document.activeElement !== $(id);
+  if (free('coord')) $('coord').value = cfg.coordinator;
+  if (free('modeSetting')) $('modeSetting').value = cfg.mode;
+  if (free('autoFallback')) $('autoFallback').checked = Boolean(cfg.auto_fallback);
+  if (free('hookEscalate')) $('hookEscalate').checked = Boolean(cfg.hook_auto_escalate);
+  if (free('fallbackOrder')) $('fallbackOrder').value = (cfg.fallback_order || []).join(',');
+  if (!taskFallbackTouched) $('taskFallback').checked = Boolean(cfg.auto_fallback);
+}
 
 function render(s) {
   const cfg = s.settings || { coordinator: s.coordinator, mode: 'full', auto_fallback: true, fallback_order: ['antigravity', 'codex', 'claude'], hook_auto_escalate: true };
-  if (document.activeElement !== $('coord')) $('coord').value = cfg.coordinator;
-  if (document.activeElement !== $('modeSetting')) $('modeSetting').value = cfg.mode;
-  if (document.activeElement !== $('autoFallback')) $('autoFallback').checked = Boolean(cfg.auto_fallback);
-  if (document.activeElement !== $('hookEscalate')) $('hookEscalate').checked = Boolean(cfg.hook_auto_escalate);
-  if (document.activeElement !== $('fallbackOrder')) $('fallbackOrder').value = (cfg.fallback_order || []).join(',');
-  if (!taskFallbackTouched) $('taskFallback').checked = Boolean(cfg.auto_fallback);
+  showSettings(cfg);
 
   $('agents').replaceChildren(...s.agents.map(a => {
     const chip = el('span', { className: 'chip' }, el('span', { className: 'dot' }), label(a.name), ' ',
@@ -215,7 +222,10 @@ const tick = () => api('/api/state').then(s => { $('offline').hidden = true; ren
 tick();
 setInterval(tick, 1500);
 
-const saveSettings = patch => api('/api/settings', patch).then(tick).catch(err => { $('hint').textContent = err.message; });
+const saveSettings = patch => api('/api/settings', patch).then(tick).catch(err => {
+  if (settings) showSettings(settings, true); // the changed control still has focus, so polls would leave it wrong
+  $('hint').textContent = err.message;
+});
 
 $('compose').onsubmit = async e => {
   e.preventDefault();

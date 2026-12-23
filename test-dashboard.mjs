@@ -120,3 +120,16 @@ test('the page says so while the hub does not answer', async () => {
   await page.tick();
   assert.equal(page.ids.offline.hidden, true);
 });
+
+test('a setting that could not be saved goes back to what the hub has', async () => {
+  const page = await openPage();
+  const { modeSetting, hint } = page.ids;
+  modeSetting.focus();
+  modeSetting.value = 'safe';
+  page.fail = url => url === '/api/settings' && { error: 'database is locked' };
+  modeSetting.onchange({ target: modeSetting });
+  await settle();
+  await page.tick();
+  assert.equal(hint.textContent, 'database is locked');
+  assert.equal(modeSetting.value, 'full');
+});
