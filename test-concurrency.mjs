@@ -33,7 +33,7 @@ async function until(what, fn, ms = 10000) {
 }
 
 try {
-  // 1. Opening the store waits for another process's lock instead of dying with "database is locked".
+  // Opening the store waits for another process's lock instead of dying with "database is locked".
   {
     const file = path.join(tmpDir, 'locked.db');
     const holder = new DatabaseSync(file);
@@ -47,7 +47,7 @@ try {
 
   const db = await import('./db.mjs');
 
-  // 2. Sessions of one agent share a read cursor: each message is delivered exactly once.
+  // Sessions of one agent share a read cursor: each message is delivered exactly once.
   {
     db.touch('claude');
     const readers = [1, 2, 3].map(() => evalDb(
@@ -59,7 +59,7 @@ try {
     assert.deepEqual(got.sort((a, b) => a - b), posted);
   }
 
-  // 3. Only one process gets a queued task, and a cancelled one is not started.
+  // Only one process gets a queued task, and a cancelled one is not started.
   {
     const ids = Array.from({ length: 200 }, (_, i) => db.createTask({ creator: 'user', assignee: 'claude', title: `claim ${i}` }));
     const claimers = [1, 2, 3].map(() => evalDb(
@@ -72,6 +72,21 @@ try {
     db.cancelTask(id);
     assert.equal(db.claimTask(id), false);
     assert.equal(db.getTask(id).status, 'cancelled');
+  }
+
+  // Nobody sees a handed-off task cancelled while its replacement does not exist yet.
+  {
+    const ids = Array.from({ length: 300 }, (_, i) => db.createTask({ creator: 'user', assignee: 'claude', title: `handoff ${i}` }));
+    const handing = evalDb(`for (const id of ${JSON.stringify(ids)}) hub.handoffTask({ fromTaskId: id, toAgent: 'codex' })`);
+    for (const id of ids) {
+      while (db.getTask(id).status !== 'cancelled') {
+        assert.ok(!handing.child.exitCode, handing.err);
+        await new Promise(setImmediate);
+      }
+      assert.ok(db.hasChildTask(id), `task #${id} was cancelled without a replacement`);
+    }
+    assert.equal(await handing.exited, 0, handing.err);
+    for (let t; (t = db.nextQueued('codex'));) db.cancelTask(t.id);
   }
 
   // Hub tests: every agent CLI is a shell stub that runs `script`. Needs a POSIX shell.
@@ -106,6 +121,18 @@ try {
 
       const old = db.createTask({ creator: 'system', assignee: 'codex', title: 'row from an older version' });
       await until('old row reported', () => db.history().some(m => m.task_id === old && m.recipient === 'user'));
+    }
+
+    // A cancel accepted while the hub is still processing a finished agent's output is not overwritten.
+    {
+      const mark = path.join(tmpDir, 'mark');
+      stub('claude', `head -c 60000000 /dev/zero | tr '\\0' ' '\ntouch ${mark}`);
+      const id = add();
+      await until('agent finished writing', () => fs.existsSync(mark));
+      await sleep(50);
+      const accepted = db.cancelTask(id);
+      await until('hub recorded the task', () => received('codex', id).length);
+      if (accepted) assert.equal(db.getTask(id).status, 'cancelled');
     }
 
     h.child.kill('SIGINT');

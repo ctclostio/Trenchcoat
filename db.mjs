@@ -218,7 +218,10 @@ function stripHandoffSection(body) {
   return (idx >= 0 ? String(body).slice(0, idx) : String(body ?? '')).trim();
 }
 
-export function handoffTask({ fromTaskId, toAgent = 'auto', actor = 'user', reason = '', extraContext = '', mode = null }) {
+// One transaction, so the original is never left cancelled without its replacement.
+export const handoffTask = opts => tx(() => handoff(opts));
+
+function handoff({ fromTaskId, toAgent = 'auto', actor = 'user', reason = '', extraContext = '', mode = null }) {
   const orig = getTask(fromTaskId);
   if (!orig) throw new Error(`no task #${fromTaskId}`);
 

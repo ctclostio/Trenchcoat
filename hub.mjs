@@ -101,6 +101,14 @@ function start(t) {
     if (running.get(t.assignee) !== r) return;
     running.delete(t.assignee);
 
+    const cls = classifyOutcome({ agent: t.assignee, exitCode: code, stdout: r.out, log: r.log || note });
+    const status = cls.outcome === 'done' ? 'done' : cls.outcome === 'refused' ? 'refused' : 'failed';
+    const result = ((cls.outcome === 'done' && r.out.trim()) || r.out.trim() || r.log.trim() || note || `exit code ${code}`).slice(-20000);
+    // One transaction: a cancel or handoff from another process lands before it or finds the task finished.
+    hub.tx(() => record(cls, status, result));
+  };
+
+  const record = (cls, status, result) => {
     const current = hub.getTask(t.id);
     if (current?.status === 'cancelled') {
       const result = (r.out.trim() || r.log.trim() || 'cancelled').slice(-20000);
@@ -116,10 +124,6 @@ function start(t) {
       console.log(`task #${t.id} (${t.assignee}) handed_off`);
       return;
     }
-
-    const cls = classifyOutcome({ agent: t.assignee, exitCode: code, stdout: r.out, log: r.log || note });
-    const status = cls.outcome === 'done' ? 'done' : cls.outcome === 'refused' ? 'refused' : 'failed';
-    const result = ((cls.outcome === 'done' && r.out.trim()) || r.out.trim() || r.log.trim() || note || `exit code ${code}`).slice(-20000);
 
     hub.setTask(t.id, { status, result, failure_reason: cls.reason, finished: Date.now() });
     hub.post(t.assignee, hub.replyTo(t), `Task #${t.id} "${t.title}" ${status}${cls.reason ? ` (${cls.reason})` : ''}:\n${result.slice(-4000)}`, t.id);
