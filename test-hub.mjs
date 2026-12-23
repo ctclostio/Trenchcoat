@@ -120,3 +120,11 @@ test('a task whose agent cannot be spawned fails instead of taking the hub down'
   const c = await h.post('/api/task', { assignee: 'claude', title: 'next', fallback: false });
   await h.task(c.id, 'done');
 }));
+
+test('retrying a task that once fell back records the new result', posix, () => withHub(async h => {
+  const { id } = await h.post('/api/task', { assignee: 'claude', title: 'T', body: 'claude=failonce', cwd: h.dir, fallback: true });
+  await h.task(id, 'failed');
+  await h.task(id + 1, 'done');
+  await h.post(`/api/task/${id}/retry`);
+  assert.equal((await h.until('retry to finish', s => s.tasks.find(t => t.id === id && t.finished))).status, 'done');
+}));

@@ -147,8 +147,10 @@ export function nextFallbackAgent(triedArray = []) {
   return getFallbackOrder().find(a => !tried.has(a)) ?? null;
 }
 
+// Whether the task was handed off during its current run; children from before a retry don't count.
 export const hasChildTask = parentTaskId =>
-  all('SELECT 1 AS found FROM tasks WHERE parent_task_id=? LIMIT 1', Number(parentTaskId)).length > 0;
+  all('SELECT 1 AS found FROM tasks c JOIN tasks p ON p.id=c.parent_task_id WHERE p.id=? AND c.ts>=COALESCE(p.started,0) LIMIT 1',
+    Number(parentTaskId)).length > 0;
 
 export function createTask({
   creator,

@@ -85,6 +85,12 @@ try {
   assert.equal(db.getTask(h2.id).creator, 'user');
   assert.equal(db.getTask(db.handoffTask({ fromTaskId: h2.id, toAgent: 'claude', actor: 'codex' }).id).creator, 'user');
 
+  // A retry starts a new run: the child left by the previous run must not mark it as handed off.
+  db.setTask(t1, { status: 'running', started: Date.now() + 1000 });
+  assert.equal(db.hasChildTask(t1), false);
+  db.setTask(t1, { status: 'done', started: 1 });
+  assert.equal(db.hasChildTask(t1), true);
+
   // 3. claude-stop-hook.mjs tests
   const transcriptPath = path.join(tmpDir, 'transcript.jsonl');
   const refusalLines = [
