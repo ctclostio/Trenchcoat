@@ -288,6 +288,11 @@ try {
   assert.deepEqual(runHook(askA, { hookDb: sharedDb }).tasks.map(t => t.title), ['Ask A']);
   assert.deepEqual(runHook(askB, { hookDb: sharedDb }).tasks.map(t => t.title), ['Ask A', 'Ask B']);
 
+  // A huge pasted prompt is capped so the agent command line stays startable
+  const huge = runHook([userEntry(`Real ask ${'y'.repeat(200000)}`), assistantEntry('m1', text(refusal))]);
+  assert.ok(huge.tasks[0].body.length <= 12000);
+  assert.match(huge.tasks[0].body, /\[request truncated\]\n\n--- Handoff Context ---\n/);
+
   // 4. hub.mjs HTTP API test. A cap of -1 stops the dispatcher from starting any of the queued tasks.
   const emptyBin = path.join(tmpDir, 'empty-bin');
   fs.mkdirSync(emptyBin);

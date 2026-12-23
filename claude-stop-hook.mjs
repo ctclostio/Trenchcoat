@@ -122,8 +122,10 @@ process.stdin.on('end', async () => {
       const target = hub.nextFallbackAgent(['claude']) || hub.getFallbackOrder()[0];
       const titleSource = parsed.userPrompt || 'Escalated from Claude Code';
       const title = titleSource.split(/\r?\n/)[0].slice(0, 80) || 'Escalated from Claude Code';
+      // Same cap as handoffTask: Antigravity gets the prompt as one argument, which the OS limits in size.
+      const request = parsed.userPrompt.length > 8000 ? `${parsed.userPrompt.slice(0, 8000)}\n[request truncated]` : parsed.userPrompt;
       const body = [
-        parsed.userPrompt ? `Original user request:\n${parsed.userPrompt}` : 'Original request was in the Claude Code session.',
+        request ? `Original user request:\n${request}` : 'Original request was in the Claude Code session.',
         '',
         '--- Handoff Context ---',
         `Escalated automatically from Claude Code Stop hook (${cls.outcome}: ${cls.reason || 'blocked'})`,
