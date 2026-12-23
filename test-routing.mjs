@@ -105,6 +105,14 @@ try {
   db.handoffTask({ fromTaskId: rerouted, toAgent: 'codex', actor: 'user' });
   assert.equal(db.getTask(rerouted).status, 'cancelled');
 
+  // An unknown mode is an error, never a silent fall back to the hub default ("full"), and must not cancel the original.
+  assert.throws(() => db.createTask({ creator: 'user', assignee: 'claude', title: 'Bad mode', mode: 'SAFE' }), /unknown mode/);
+  const tMode = db.createTask({ creator: 'user', assignee: 'claude', title: 'Good mode', mode: 'safe' });
+  assert.throws(() => db.handoffTask({ fromTaskId: tMode, toAgent: 'codex', mode: 'SAFE' }), /unknown mode/);
+  assert.equal(db.getTask(tMode).status, 'queued');
+  assert.equal(db.getTask(db.handoffTask({ fromTaskId: tMode, toAgent: 'codex' }).id).mode, 'safe');
+  assert.equal(db.getTask(tMode).status, 'cancelled');
+
   // 3. claude-stop-hook.mjs tests
   const transcriptPath = path.join(tmpDir, 'transcript.jsonl');
   const refusalLines = [

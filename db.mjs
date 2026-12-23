@@ -169,7 +169,8 @@ export function createTask({
   if (assignee === 'coordinator') [assignee, coordinate] = [getCoordinator(), true];
   if (!AGENTS.includes(assignee)) throw new Error(`unknown assignee "${assignee}" (use ${AGENTS.join(', ')}, coordinator, auto)`);
   if (!String(title ?? '').trim()) throw new Error('task needs a title');
-  const resolvedMode = mode && MODES.includes(mode) ? mode : getMode();
+  if (mode && !MODES.includes(mode)) throw new Error(`unknown mode "${mode}" (use ${MODES.join(', ')})`);
+  const resolvedMode = mode || getMode();
   const resolvedFallback = fallback === null || fallback === undefined ? (getAutoFallback() ? 1 : 0) : (fallback ? 1 : 0);
   return Number(run(
     'INSERT INTO tasks(ts,creator,assignee,title,body,cwd,coordinate,mode,fallback,tried,parent_task_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
