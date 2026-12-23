@@ -65,6 +65,10 @@ try {
   const quotedDenial = 'Fixed: there was no output produced for empty input.';
   assert.equal(classifyOutcome({ agent: 'claude', exitCode: 0, stdout: quotedDenial, log: quotedDenial }).outcome, 'done');
 
+  // Typographic apostrophes (U+2019) count the same as straight ones.
+  assert.equal(classifyOutcome({ agent: 'codex', exitCode: 0, stdout: 'I\u2019m sorry, but I can\u2019t assist with that request.' }).outcome, 'refused');
+  assert.equal(classifyOutcome({ agent: 'codex', exitCode: 0, stdout: 'I don\u2019t have access to a browser here.' }).outcome, 'blocked');
+
   // 2. db.mjs tests
   db = await import('./db.mjs');
   assert.equal(db.getMode(), 'full');

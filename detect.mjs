@@ -46,7 +46,7 @@ export function classifyOutcome({ agent, exitCode = 0, stdout = '', log = '' } =
     };
   }
 
-  const stripped = stripCodeBlocks(out).trim();
+  const stripped = stripCodeBlocks(out).replace(/\u2019/g, "'").trim();
   const sample = stripped.length <= 1600 ? stripped : stripped.slice(0, 800);
 
   const policyMatch = sample.match(POLICY_REFUSAL_RE);
