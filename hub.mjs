@@ -105,6 +105,7 @@ function start(t) {
 
   const record = (cls, status, result) => {
     const current = hub.getTask(t.id);
+    if (current?.status === 'queued') return; // cancelled and retried while this run was being stopped
     // Checked first: rerouting a running task also cancels it, so that dispatch() stops the agent.
     if (hub.hasChildTask(t.id)) {
       const result = (r.out.trim() || r.log.trim() || 'handed off by agent').slice(-20000);
@@ -155,7 +156,7 @@ function start(t) {
 }
 
 function dispatch() {
-  for (const r of running.values()) if (hub.getTask(r.id)?.status === 'cancelled') kill(r.child);
+  for (const r of running.values()) if (hub.getTask(r.id)?.status !== 'running') kill(r.child);
   for (const agent of hub.AGENTS) {
     if (running.has(agent)) continue;
     const t = hub.nextQueued(agent);

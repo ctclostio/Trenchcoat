@@ -146,3 +146,13 @@ test('routing a running task from the dashboard marks it handed_off by the user'
   await h.post(`/api/task/${id}/handoff`, { to: 'codex' });
   assert.equal((await h.task(id, 'handed_off')).failure_reason, 'user_routed');
 }));
+
+test('retrying right after cancel stops the old run and starts a new one', posix, () => withHub(async h => {
+  const { id } = await h.post('/api/task', { assignee: 'claude', title: 'T', body: 'claude=slow', cwd: h.dir, fallback: false });
+  const runs = () => { try { return fs.readFileSync(path.join(h.dir, 'runs'), 'utf8').length; } catch { return 0; } };
+  await h.until('first run', () => runs() === 1);
+  await h.post(`/api/task/${id}/cancel`);
+  await h.post(`/api/task/${id}/retry`);
+  assert.match((await h.task(id, 'done')).result, /slow done/);
+  assert.equal(runs(), 2);
+}));
