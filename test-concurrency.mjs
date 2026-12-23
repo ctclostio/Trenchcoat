@@ -74,6 +74,18 @@ try {
     assert.equal(db.getTask(id).status, 'cancelled');
   }
 
+  // Two Stop hooks for one refusal (the hook set in both user and project settings) escalate it once.
+  {
+    const count = () => db.tasks().filter(t => t.title === 'Escalated from Claude Code').length;
+    for (let i = 1; i <= 5; i++) {
+      const input = JSON.stringify({ session_id: `s${i}`, last_assistant_message: "I'm sorry, I cannot assist with that request." });
+      const hooks = [1, 2, 3, 4].map(() => node([path.join(here, 'claude-stop-hook.mjs')], { TRENCHCOAT_DISPATCHED: '' }, input));
+      for (const hook of hooks) assert.equal(await hook.exited, 0, hook.err);
+      assert.equal(count(), i);
+    }
+    for (let t; (t = db.nextQueued('antigravity'));) db.cancelTask(t.id);
+  }
+
   // Nobody sees a handed-off task cancelled while its replacement does not exist yet.
   {
     const ids = Array.from({ length: 300 }, (_, i) => db.createTask({ creator: 'user', assignee: 'claude', title: `handoff ${i}` }));

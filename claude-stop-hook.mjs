@@ -114,8 +114,7 @@ process.stdin.on('end', async () => {
     const hash = crypto.createHash('sha256')
       .update(`${data.session_id || ''}:${parsed.userPrompt}:${assistantText.slice(0, 500)}`)
       .digest('hex');
-    if (hub.getSetting('last_hook_escalation', '') === hash) process.exit(0);
-    hub.setSetting('last_hook_escalation', hash);
+    if (!hub.claimSetting('last_hook_escalation', hash)) process.exit(0);
 
     const excerpt = assistantText.slice(0, 800);
     hub.post('claude', 'user', `Claude Code ${cls.outcome} (${cls.reason || 'blocked'}):\n${excerpt}`);

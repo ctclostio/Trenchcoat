@@ -80,6 +80,10 @@ export function setSetting(key, val) {
   run('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', key, String(val));
 }
 
+// True for the first caller only: false if the setting already has this value.
+export const claimSetting = (key, val) =>
+  run('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value<>excluded.value', key, String(val)).changes > 0;
+
 // The agent that tasks addressed to "coordinator" go to. Change it from the dashboard or the coordinator tool.
 export const getCoordinator = () => getSetting('coordinator', 'claude');
 export function setCoordinator(agent) {
