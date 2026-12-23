@@ -35,6 +35,20 @@ const run = (sql, ...a) => db.prepare(sql).run(...a);
 // Releases the database file. Only needed by code that deletes it afterwards (tests; Windows locks open files).
 export const close = () => db.close();
 
+// Runs fn as one write transaction: other processes wait for it and see all of it or none. Nested calls join the outer one.
+export function tx(fn) {
+  if (db.isTransaction) return fn();
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const result = fn();
+    db.exec('COMMIT');
+    return result;
+  } catch (e) {
+    if (db.isTransaction) db.exec('ROLLBACK');
+    throw e;
+  }
+}
+
 export function post(sender, recipient, body, taskId = null) {
   if (!PARTIES.includes(recipient)) throw new Error(`unknown recipient "${recipient}" (use ${PARTIES.join(', ')})`);
   if (!String(body ?? '').trim()) throw new Error('empty message');
@@ -47,13 +61,14 @@ export function touch(agent) {
 }
 
 // Unread messages addressed to `agent` (or to all); advances the agent's read cursor.
-export function inbox(agent) {
+// One transaction, because an agent's sessions share the cursor.
+export const inbox = agent => tx(() => {
   touch(agent);
   const cursor = all('SELECT cursor FROM agents WHERE name=?', agent)[0].cursor;
   const rows = all("SELECT * FROM messages WHERE id>? AND sender<>? AND recipient IN (?, 'all') ORDER BY id", cursor, agent, agent);
   if (rows.length) run('UPDATE agents SET cursor=? WHERE name=?', rows.at(-1).id, agent);
   return rows;
-}
+});
 
 export const history = (limit = 30) =>
   all('SELECT * FROM (SELECT * FROM messages ORDER BY id DESC LIMIT ?) ORDER BY id', Math.min(Number(limit) || 30, 500));

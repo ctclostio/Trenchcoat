@@ -45,6 +45,19 @@ try {
   }
 
   const db = await import('./db.mjs');
+
+  // 2. Sessions of one agent share a read cursor: each message is delivered exactly once.
+  {
+    db.touch('claude');
+    const readers = [1, 2, 3].map(() => evalDb(
+      'const ids = []; for (const end = Date.now() + 1200; Date.now() < end;) ids.push(...hub.inbox("claude").map(m => m.id)); console.log(JSON.stringify(ids));'));
+    const posted = [];
+    for (const end = Date.now() + 1100; Date.now() < end; await sleep(1)) posted.push(db.post('codex', 'claude', 'hello'));
+    for (const r of readers) assert.equal(await r.exited, 0, r.err);
+    const got = [...readers.flatMap(r => JSON.parse(r.out)), ...db.inbox('claude').map(m => m.id)];
+    assert.deepEqual(got.sort((a, b) => a - b), posted);
+  }
+
   console.log('ALL TRENCHCOAT CONCURRENCY TESTS PASSED');
 } finally {
   for (const c of children) if (c.exitCode === null) c.kill('SIGKILL');
