@@ -8,7 +8,7 @@ export const MODES = ['full', 'safe'];
 export const DEFAULT_FALLBACK_ORDER = ['antigravity', 'codex', 'claude'];
 
 const db = new DatabaseSync(process.env.TRENCHCOAT_DB || path.join(import.meta.dirname, 'trenchcoat.db'));
-db.exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;
+db.exec(`PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL;
 CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY, ts INTEGER, sender TEXT, recipient TEXT, body TEXT, task_id INTEGER);
 CREATE TABLE IF NOT EXISTS tasks(id INTEGER PRIMARY KEY, ts INTEGER, creator TEXT, assignee TEXT, title TEXT, body TEXT, cwd TEXT,
   coordinate INTEGER DEFAULT 0, status TEXT DEFAULT 'queued', result TEXT, started INTEGER, finished INTEGER);
