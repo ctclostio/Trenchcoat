@@ -7,7 +7,6 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { DatabaseSync } from 'node:sqlite';
 
 const root = import.meta.dirname;
 // The fake CLIs are shebang scripts, which spawn() cannot start on Windows.
@@ -155,4 +154,19 @@ test('retrying right after cancel stops the old run and starts a new one', posix
   await h.post(`/api/task/${id}/retry`);
   assert.match((await h.task(id, 'done')).result, /slow done/);
   assert.equal(runs(), 2);
+}));
+
+test('UTF-8 characters split across chunks survive', posix, () => withHub(async h => {
+  const raw = Buffer.from(JSON.stringify({ to: 'all', body: 'caf\u00e9' }));
+  const cut = raw.indexOf(0xc3) + 1;
+  await new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port: h.port, path: '/api/post', method: 'POST', headers: { 'content-type': 'application/json' } },
+      r => { r.resume(); r.on('end', resolve); }).on('error', reject);
+    req.write(raw.subarray(0, cut));
+    setTimeout(() => req.end(raw.subarray(cut)), 200);
+  });
+  assert.equal((await h.state()).messages[0].body, 'caf\u00e9');
+
+  const { id } = await h.post('/api/task', { assignee: 'claude', title: 'T', body: 'claude=utf8', fallback: false });
+  assert.equal((await h.task(id, 'done')).result, 'caf\u00e9 done');
 }));

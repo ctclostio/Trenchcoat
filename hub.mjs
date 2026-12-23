@@ -147,6 +147,8 @@ function start(t) {
     return finish(1, `could not start ${cmd}: ${e.message}`);
   }
   child.on('error', e => finish(1, `could not start ${cmd}: ${e.message}`));
+  child.stdout.setEncoding('utf8');
+  child.stderr.setEncoding('utf8');
   child.stdout.on('data', d => { r.out += d; r.log += d; });
   child.stderr.on('data', d => { r.log += d; });
   child.stdin.on('error', () => {});
@@ -193,6 +195,7 @@ const json = (res, code, obj) => {
 
 const readBody = req => new Promise((resolve, reject) => {
   let s = '';
+  req.setEncoding('utf8');
   req.on('data', d => { s += d; if (s.length > 1e6) reject(new Error('body too large')); });
   req.on('end', () => resolve(s));
   req.on('error', reject);
