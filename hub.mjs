@@ -34,7 +34,9 @@ function buildRunner(t, textPrompt) {
       : {
           cmd: 'codex',
           args: ['exec', '--skip-git-repo-check', '--sandbox', 'workspace-write',
-            '-c', 'mcp_servers.trenchcoat.default_tools_approval_mode="approve"', '-'],
+            '-c', 'mcp_servers.trenchcoat.default_tools_approval_mode="approve"',
+            // Codex does not pass its own environment on to MCP servers; mcp.mjs needs this to keep subtasks safe.
+            '-c', `mcp_servers.trenchcoat.env.TRENCHCOAT_TASK_ID="${t.id}"`, '-'],
           stdin: textPrompt,
         };
   }
@@ -75,55 +77,57 @@ ${t.body}
 Use the trenchcoat MCP tools: inbox (messages for you), post (talk to another agent or the user), history (the shared board), task_handoff (route this task to another agent).
 ${LIMITS[mode][t.assignee]}
 If you refuse, lack a required tool/browser capability, or cannot complete this task, either call task_handoff(id=${t.id}, to="auto", reason="...") or begin your reply with [TRENCHCOAT_ESCALATE: <short reason>].
-${t.coordinate ? `You are the COORDINATOR for this task: split it into subtasks, delegate them to the other agents with task_create (they see only what you write in the task), follow each with task_wait, steer with post or task_cancel, then merge the results. Capabilities in ${mode} mode:\n${teamSummary(mode)}\n` : ''}Your final answer is recorded as the task result and sent to ${t.creator}.`;
+${t.coordinate ? `You are the COORDINATOR for this task: split it into subtasks, delegate them to the other agents with task_create (they see only what you write in the task), follow each with task_wait, steer with post or task_cancel, then merge the results. Capabilities in ${mode} mode:\n${teamSummary(mode)}\n` : ''}Your final answer is recorded as the task result and sent to ${hub.replyTo(t)}.`;
 };
 
 const running = new Map(); // agent -> { id, child, out, log }
 let capWarned = false;
 
-const kill = child => process.platform === 'win32'
-  ? spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true })
-  : child.kill();
+// Stops an agent and everything it started. Off Windows each agent leads its own process group (see detached below).
+function kill(child) {
+  if (process.platform === 'win32') return spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true });
+  try { process.kill(-child.pid); } catch {} // already gone
+}
 
 function start(t) {
   const { cmd, args, stdin } = buildRunner(t, prompt(t));
   const cwd = t.cwd && fs.existsSync(t.cwd) ? t.cwd : process.cwd();
   const env = { ...process.env, TRENCHCOAT_DISPATCHED: '1', TRENCHCOAT_TASK_ID: String(t.id) };
-  const child = spawn(cmd, args, { cwd, env, windowsHide: true });
-  const r = { id: t.id, child, out: '', log: '' };
+  const r = { id: t.id, child: null, out: '', log: '' };
   running.set(t.assignee, r);
-  hub.setTask(t.id, { status: 'running', started: Date.now(), result: null, failure_reason: null });
-  child.stdout.on('data', d => { r.out += d; r.log += d; });
-  child.stderr.on('data', d => { r.log += d; });
-  child.stdin.on('error', () => {});
-  child.stdin.end(stdin ?? '');
 
   const finish = (code, note) => {
     if (running.get(t.assignee) !== r) return;
     running.delete(t.assignee);
 
-    const current = hub.getTask(t.id);
-    if (current?.status === 'cancelled') {
-      const result = (r.out.trim() || r.log.trim() || 'cancelled').slice(-20000);
-      hub.setTask(t.id, { status: 'cancelled', result, finished: Date.now() });
-      hub.post(t.assignee, t.creator, `Task #${t.id} "${t.title}" cancelled:\n${result.slice(-4000)}`, t.id);
-      console.log(`task #${t.id} (${t.assignee}) cancelled`);
-      return;
-    }
+    const cls = classifyOutcome({ agent: t.assignee, exitCode: code, stdout: r.out, log: r.log || note });
+    const status = cls.outcome === 'done' ? 'done' : cls.outcome === 'refused' ? 'refused' : 'failed';
+    const result = ((cls.outcome === 'done' && r.out.trim()) || r.out.trim() || r.log.trim() || note || `exit code ${code}`).slice(-20000);
+    // One transaction: a cancel or handoff from another process lands before it or finds the task finished.
+    hub.tx(() => record(cls, status, result));
+  };
 
+  const record = (cls, status, result) => {
+    const current = hub.getTask(t.id);
+    if (current?.status === 'queued') return; // cancelled and retried while this run was being stopped
+    // Checked first: rerouting a running task also cancels it, so that dispatch() stops the agent.
     if (hub.hasChildTask(t.id)) {
       const result = (r.out.trim() || r.log.trim() || 'handed off by agent').slice(-20000);
-      hub.setTask(t.id, { status: 'handed_off', result, failure_reason: 'agent_handed_off', finished: Date.now() });
+      hub.setTask(t.id, { status: 'handed_off', result, failure_reason: r.routedByUser ? 'user_routed' : 'agent_handed_off', finished: Date.now() });
       console.log(`task #${t.id} (${t.assignee}) handed_off`);
       return;
     }
 
-    const cls = classifyOutcome({ agent: t.assignee, exitCode: code, stdout: r.out, log: r.log || note });
-    const status = cls.outcome === 'done' ? 'done' : cls.outcome === 'refused' ? 'refused' : 'failed';
-    const result = ((cls.outcome === 'done' && r.out.trim()) || r.out.trim() || r.log.trim() || note || `exit code ${code}`).slice(-20000);
+    if (current?.status === 'cancelled') {
+      const result = (r.out.trim() || r.log.trim() || 'cancelled').slice(-20000);
+      hub.setTask(t.id, { status: 'cancelled', result, finished: Date.now() });
+      hub.post(t.assignee, hub.replyTo(t), `Task #${t.id} "${t.title}" cancelled:\n${result.slice(-4000)}`, t.id);
+      console.log(`task #${t.id} (${t.assignee}) cancelled`);
+      return;
+    }
 
     hub.setTask(t.id, { status, result, failure_reason: cls.reason, finished: Date.now() });
-    hub.post(t.assignee, t.creator, `Task #${t.id} "${t.title}" ${status}${cls.reason ? ` (${cls.reason})` : ''}:\n${result.slice(-4000)}`, t.id);
+    hub.post(t.assignee, hub.replyTo(t), `Task #${t.id} "${t.title}" ${status}${cls.reason ? ` (${cls.reason})` : ''}:\n${result.slice(-4000)}`, t.id);
     console.log(`task #${t.id} (${t.assignee}) ${status}${cls.reason ? ` [${cls.reason}]` : ''}`);
 
     if (cls.outcome !== 'done' && t.fallback && hub.getAutoFallback()) {
@@ -139,13 +143,28 @@ function start(t) {
     }
   };
 
+  // spawn() throws rather than emitting 'error' for some failures, e.g. cwd is a file or the prompt is too long for argv.
+  let child;
+  try {
+    child = r.child = spawn(cmd, args, { cwd, env, windowsHide: true, detached: process.platform !== 'win32' });
+  } catch (e) {
+    return finish(1, `could not start ${cmd}: ${e.message}`);
+  }
   child.on('error', e => finish(1, `could not start ${cmd}: ${e.message}`));
+  child.stdout.setEncoding('utf8');
+  child.stderr.setEncoding('utf8');
+  child.stdout.on('data', d => { r.out += d; r.log += d; });
+  child.stderr.on('data', d => { r.log += d; });
+  child.stdin.on('error', () => {});
+  child.stdin.end(stdin ?? '');
   child.on('close', code => finish(code ?? 1, `exit code ${code}`));
+  // 'close' waits for every holder of the output pipes. A server the agent left in the background keeps them open for good.
+  child.on('exit', code => setTimeout(finish, 2000, code ?? 1, `exit code ${code}`));
   console.log(`task #${t.id} -> ${t.assignee} [${t.mode || 'full'}]: ${t.title}`);
 }
 
 function dispatch() {
-  for (const r of running.values()) if (hub.getTask(r.id)?.status === 'cancelled') kill(r.child);
+  for (const r of running.values()) if (hub.getTask(r.id)?.status !== 'running') kill(r.child);
   for (const agent of hub.AGENTS) {
     if (running.has(agent)) continue;
     const t = hub.nextQueued(agent);
@@ -156,7 +175,7 @@ function dispatch() {
       return;
     }
     capWarned = false;
-    start(t);
+    if (hub.claimTask(t.id)) start(t);
   }
 }
 
@@ -182,7 +201,8 @@ const json = (res, code, obj) => {
 
 const readBody = req => new Promise((resolve, reject) => {
   let s = '';
-  req.on('data', d => { s += d; if (s.length > 1e6) reject(new Error('body too large')); });
+  req.setEncoding('utf8');
+  req.on('data', d => { if (s.length > 1e6) return; s += d; if (s.length > 1e6) reject(new Error('body too large')); });
   req.on('end', () => resolve(s));
   req.on('error', reject);
 });
@@ -194,10 +214,11 @@ const server = http.createServer(async (req, res) => {
   if (!hosts.includes(req.headers.host) || (origin && !hosts.some(h => origin === `http://${h}`)))
     return json(res, 403, { error: 'forbidden' });
 
-  const { pathname } = new URL(req.url, 'http://x');
   try {
+    const { pathname } = new URL(req.url, 'http://x');
     if (req.method === 'GET' && pathname === '/') {
-      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      // No framing: a click on the dashboard can start agents, so another site must not overlay it.
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'" });
       return res.end(fs.readFileSync(path.join(import.meta.dirname, 'dashboard.html')));
     }
     if (req.method === 'GET' && (pathname === '/assets/icon.svg' || pathname === '/favicon.ico')) {
@@ -221,11 +242,13 @@ const server = http.createServer(async (req, res) => {
       if (pathname === '/api/post') return json(res, 200, { id: hub.post('user', body.to, body.body) });
       if (pathname === '/api/coordinator') { hub.setCoordinator(body.agent); return json(res, 200, { ok: true, settings: hub.getAllSettings() }); }
       if (pathname === '/api/settings') {
-        if (body.coordinator !== undefined) hub.setCoordinator(body.coordinator);
-        if (body.mode !== undefined) hub.setMode(body.mode);
-        if (body.auto_fallback !== undefined) hub.setAutoFallback(Boolean(body.auto_fallback));
-        if (body.fallback_order !== undefined) hub.setFallbackOrder(body.fallback_order);
-        if (body.hook_auto_escalate !== undefined) hub.setHookAutoEscalate(Boolean(body.hook_auto_escalate));
+        hub.tx(() => { // a rejected value must not leave the others applied
+          if (body.coordinator !== undefined) hub.setCoordinator(body.coordinator);
+          if (body.mode !== undefined) hub.setMode(body.mode);
+          if (body.auto_fallback !== undefined) hub.setAutoFallback(Boolean(body.auto_fallback));
+          if (body.fallback_order !== undefined) hub.setFallbackOrder(body.fallback_order);
+          if (body.hook_auto_escalate !== undefined) hub.setHookAutoEscalate(Boolean(body.hook_auto_escalate));
+        });
         return json(res, 200, { ok: true, settings: hub.getAllSettings() });
       }
       if (pathname === '/api/task') return json(res, 200, { id: hub.createTask({ ...body, creator: 'user' }) });
@@ -241,6 +264,7 @@ const server = http.createServer(async (req, res) => {
           mode: body.mode || null,
         });
         if (result.exhausted) return json(res, 409, { error: `All agents already tried (${result.tried.join(' -> ')})`, ...result });
+        for (const r of running.values()) if (r.id === Number(hm[1])) r.routedByUser = true;
         return json(res, 200, result);
       }
 
@@ -259,7 +283,11 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-hub.failOrphans();
-server.listen(PORT, '127.0.0.1', () => console.log(`Trenchcoat hub: http://127.0.0.1:${PORT}`));
-setInterval(dispatch, 1000);
-process.on('SIGINT', () => { for (const r of running.values()) kill(r.child); process.exit(0); });
+// Only after listen succeeds: a second hub started by mistake must not fail the tasks of the one already running.
+server.listen(PORT, '127.0.0.1', () => {
+  hub.failOrphans();
+  console.log(`Trenchcoat hub: http://127.0.0.1:${PORT}`);
+  setInterval(dispatch, 1000);
+});
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP'])
+  process.on(sig, () => { for (const r of running.values()) kill(r.child); process.exit(0); });
