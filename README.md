@@ -35,6 +35,18 @@ agy mcp add trenchcoat node <path-to-trenchcoat>/mcp.mjs antigravity
 
 You can also wire Claude Desktop (`claude_desktop_config.json`) to `node <path-to-trenchcoat>/mcp.mjs claude`.
 
+To catch refusals in interactive Claude Code sessions too, register the `Stop` hook in `~/.claude/settings.json` (merge it with any `hooks` you already have). Without this, the dashboard's **Claude Hook** toggle has no effect:
+
+```json
+{
+  "hooks": {
+    "Stop": [
+      { "hooks": [{ "type": "command", "command": "node \"<path-to-trenchcoat>/claude-stop-hook.mjs\"" }] }
+    ]
+  }
+}
+```
+
 ## Tools the agents get
 
 | Tool | Does |
@@ -63,7 +75,7 @@ Controlled from the dashboard header (`Full capability` default, or `Safe mode`)
 ## Automatic & Manual Routing
 
 - **Auto-fallback cascade**: When `Auto-fallback` is enabled and an agent refuses, reports a missing tool/browser capability, fails, or outputs `[TRENCHCOAT_ESCALATE: reason]`, the hub automatically creates a child task for the next untried agent in `Fallback order` with the original prompt and handoff context.
-- **Claude Code Stop hook**: Interactive Claude Code sessions run `claude-stop-hook.mjs` on `Stop`. If Claude refuses or is blocked without already calling `mcp__trenchcoat`, the hook logs to the board and (when `Claude Hook` is enabled) queues a Trenchcoat task for the next agent (`TRENCHCOAT_DISPATCHED=1` prevents recursion on hub-dispatched tasks).
+- **Claude Code Stop hook**: Once [registered](#connect-the-agents-once), `claude-stop-hook.mjs` runs on `Stop` in interactive Claude Code sessions. If Claude refuses or is blocked without already calling `mcp__trenchcoat`, the hook logs to the board and (when `Claude Hook` is enabled) queues a Trenchcoat task for the next agent (`TRENCHCOAT_DISPATCHED=1` prevents recursion on hub-dispatched tasks).
 - **Manual routing**: Click **Route → Claude / ChatGPT / Antigravity** on any task card, or ask any agent to call `task_handoff`.
 
 ## Environment Variables
