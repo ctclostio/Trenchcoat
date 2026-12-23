@@ -89,13 +89,8 @@ function start(t) {
   const { cmd, args, stdin } = buildRunner(t, prompt(t));
   const cwd = t.cwd && fs.existsSync(t.cwd) ? t.cwd : process.cwd();
   const env = { ...process.env, TRENCHCOAT_DISPATCHED: '1', TRENCHCOAT_TASK_ID: String(t.id) };
-  const child = spawn(cmd, args, { cwd, env, windowsHide: true });
-  const r = { id: t.id, child, out: '', log: '' };
+  const r = { id: t.id, child: null, out: '', log: '' };
   running.set(t.assignee, r);
-  child.stdout.on('data', d => { r.out += d; r.log += d; });
-  child.stderr.on('data', d => { r.log += d; });
-  child.stdin.on('error', () => {});
-  child.stdin.end(stdin ?? '');
 
   const finish = (code, note) => {
     if (running.get(t.assignee) !== r) return;
@@ -142,7 +137,18 @@ function start(t) {
     }
   };
 
+  // spawn() throws rather than emitting 'error' for some failures, e.g. cwd is a file or the prompt is too long for argv.
+  let child;
+  try {
+    child = r.child = spawn(cmd, args, { cwd, env, windowsHide: true });
+  } catch (e) {
+    return finish(1, `could not start ${cmd}: ${e.message}`);
+  }
   child.on('error', e => finish(1, `could not start ${cmd}: ${e.message}`));
+  child.stdout.on('data', d => { r.out += d; r.log += d; });
+  child.stderr.on('data', d => { r.log += d; });
+  child.stdin.on('error', () => {});
+  child.stdin.end(stdin ?? '');
   child.on('close', code => finish(code ?? 1, `exit code ${code}`));
   console.log(`task #${t.id} -> ${t.assignee} [${t.mode || 'full'}]: ${t.title}`);
 }

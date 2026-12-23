@@ -109,3 +109,14 @@ test('an auto-fallback task reports to the original creator', posix, () => withH
   const { messages } = await h.state();
   assert.ok(messages.some(m => m.task_id === id + 1 && m.sender === 'antigravity' && m.recipient === 'user'));
 }));
+
+test('a task whose agent cannot be spawned fails instead of taking the hub down', posix, () => withHub(async h => {
+  const notADir = path.join(h.dir, 'file.txt');
+  fs.writeFileSync(notADir, '');
+  const a = await h.post('/api/task', { assignee: 'claude', title: 'cwd is a file', cwd: notADir, fallback: false });
+  const b = await h.post('/api/task', { assignee: 'antigravity', title: 'prompt too long for argv', body: 'x'.repeat(300000), fallback: false });
+  assert.match((await h.task(a.id, 'failed')).result, /could not start claude/);
+  assert.match((await h.task(b.id, 'failed')).result, /could not start agy/);
+  const c = await h.post('/api/task', { assignee: 'claude', title: 'next', fallback: false });
+  await h.task(c.id, 'done');
+}));
