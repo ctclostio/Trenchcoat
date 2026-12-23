@@ -4,6 +4,15 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { classifyOutcome } from './detect.mjs';
 
+// Text of a user entry; '' for anything else, including tool results.
+function promptText(e) {
+  if (e?.type !== 'user') return '';
+  const c = e.message?.content;
+  if (typeof c === 'string') return c.trim();
+  if (!Array.isArray(c)) return '';
+  return c.filter(b => b?.type === 'text' && b.text).map(b => b.text).join('\n').trim();
+}
+
 function extractFromTranscript(transcriptPath) {
   if (!transcriptPath || !fs.existsSync(transcriptPath)) {
     return { assistantText: '', userPrompt: '', usedTrenchcoat: false };
@@ -26,66 +35,39 @@ function extractFromTranscript(transcriptPath) {
   const entries = [];
   for (const line of lines) {
     if (!line.trim()) continue;
-    try { entries.push(JSON.parse(line)); } catch {}
+    try {
+      const e = JSON.parse(line);
+      if (!e?.isSidechain) entries.push(e); // subagent traffic is not this conversation
+    } catch {}
   }
 
-  let lastAssistantIdx = -1;
-  let lastMsgId = null;
-  for (let i = entries.length - 1; i >= 0; i--) {
-    const e = entries[i];
-    if (e?.type === 'assistant' && e?.message?.role === 'assistant') {
-      lastAssistantIdx = i;
-      lastMsgId = e.message.id || null;
-      break;
-    }
+  // The current turn is everything after the last prompt the user typed.
+  let promptIdx = entries.length - 1;
+  while (promptIdx >= 0 && (entries[promptIdx]?.isMeta || !promptText(entries[promptIdx]))) promptIdx--;
+
+  let userPrompt = promptText(entries[promptIdx]);
+  // A slash command is recorded as a tag; the prompt it expands to follows as a meta entry.
+  if (/^<command-/.test(userPrompt) && entries[promptIdx + 1]?.isMeta) {
+    userPrompt = promptText(entries[promptIdx + 1]) || userPrompt;
   }
 
-  let assistantParts = [];
+  const turnEntries = entries.slice(promptIdx + 1)
+    .filter(e => e?.type === 'assistant' && e?.message?.role === 'assistant');
+  const last = turnEntries.at(-1);
+  const assistantParts = [];
   let usedTrenchcoat = false;
-  let turnStartIdx = lastAssistantIdx;
-
-  if (lastAssistantIdx >= 0) {
-    const turnEntries = [];
-    for (let i = lastAssistantIdx; i >= 0; i--) {
-      const e = entries[i];
-      if (e?.type === 'assistant' && e?.message?.role === 'assistant') {
-        if (lastMsgId && e.message.id && e.message.id !== lastMsgId) break;
-        turnEntries.unshift(e);
-        turnStartIdx = i;
-        if (!lastMsgId) break;
-      } else if (e?.type === 'user' && typeof e?.message?.content === 'string') {
-        break;
-      }
-    }
-    for (const e of turnEntries) {
-      const content = e?.message?.content;
-      if (typeof content === 'string') {
-        assistantParts.push(content);
-      } else if (Array.isArray(content)) {
-        for (const block of content) {
-          if (block?.type === 'text' && block.text) assistantParts.push(block.text);
-          if (block?.type === 'tool_use' && String(block.name || '').startsWith('mcp__trenchcoat__')) {
-            usedTrenchcoat = true;
-          }
+  for (const e of turnEntries) {
+    // Only the final message is the answer; earlier ones in the turn are progress notes.
+    const isFinal = e === last || (last.message.id && e.message.id === last.message.id);
+    const content = e.message.content;
+    if (typeof content === 'string') {
+      if (isFinal) assistantParts.push(content);
+    } else if (Array.isArray(content)) {
+      for (const block of content) {
+        if (isFinal && block?.type === 'text' && block.text) assistantParts.push(block.text);
+        if (block?.type === 'tool_use' && String(block.name || '').startsWith('mcp__trenchcoat__')) {
+          usedTrenchcoat = true;
         }
-      }
-    }
-  }
-
-  let userPrompt = '';
-  for (let i = Math.max(0, turnStartIdx - 1); i >= 0; i--) {
-    const e = entries[i];
-    if (e?.type !== 'user' || !e?.message) continue;
-    const c = e.message.content;
-    if (typeof c === 'string' && c.trim()) {
-      userPrompt = c.trim();
-      break;
-    }
-    if (Array.isArray(c)) {
-      const texts = c.filter(b => b?.type === 'text' && b.text).map(b => b.text).join('\n').trim();
-      if (texts) {
-        userPrompt = texts;
-        break;
       }
     }
   }

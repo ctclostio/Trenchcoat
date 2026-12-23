@@ -225,6 +225,51 @@ try {
   assert.equal(noDb.status, 0);
   assert.equal(noDb.stdout, '');
 
+  // Claude already handed off earlier in the turn: do not queue a second task
+  const handedOff = runHook([
+    userEntry('Real ask'),
+    assistantEntry('m1', toolUse('mcp__trenchcoat__task_handoff')),
+    toolResult('ok'),
+    assistantEntry('m2', text(refusal)),
+  ]);
+  assert.equal(handedOff.stdout, '');
+  assert.equal(handedOff.tasks.length, 0);
+
+  // ...but trenchcoat use in an earlier turn does not count
+  const earlierTurn = runHook([
+    userEntry('Old ask'),
+    assistantEntry('m1', toolUse('mcp__trenchcoat__inbox')),
+    toolResult('ok'),
+    assistantEntry('m2', text('Done.')),
+    userEntry([text('Real ask')]),
+    assistantEntry('m3', text(refusal)),
+  ]);
+  assert.deepEqual(earlierTurn.tasks.map(t => t.title), ['Real ask']);
+
+  // Injected skill text and subagent prompts are not the user's request
+  const injected = runHook([
+    userEntry('Real ask'),
+    assistantEntry('m1', toolUse('Skill')),
+    toolResult('ok'),
+    userEntry([text('Base directory for this skill: /x')], { isMeta: true }),
+    userEntry('Subagent prompt', { isSidechain: true }),
+    assistantEntry('m2', text(refusal)),
+  ]);
+  assert.deepEqual(injected.tasks.map(t => t.title), ['Real ask']);
+
+  // A slash command escalates the prompt it expands to
+  const slash = runHook([
+    userEntry('<command-message>go</command-message>\n<command-name>/go</command-name>'),
+    userEntry([text('Expanded ask')], { isMeta: true }),
+    assistantEntry('m1', text(refusal)),
+  ]);
+  assert.deepEqual(slash.tasks.map(t => t.title), ['Expanded ask']);
+
+  // The transcript can lag behind the final message: never pair it with the previous turn
+  const lagging = [userEntry('Old ask'), assistantEntry('m1', text(refusal)), userEntry('New ask')];
+  assert.deepEqual(runHook(lagging, { input: { last_assistant_message: refusal } }).tasks.map(t => t.title), ['New ask']);
+  assert.equal(runHook(lagging).tasks.length, 0);
+
   // 4. hub.mjs HTTP API test. A cap of -1 stops the dispatcher from starting any of the queued tasks.
   const emptyBin = path.join(tmpDir, 'empty-bin');
   fs.mkdirSync(emptyBin);
