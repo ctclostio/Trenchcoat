@@ -109,3 +109,14 @@ test('times of older messages and tasks show their date', async () => {
   const metas = box => page.ids[box].all().filter(e => e.className === 'meta').map(e => e.textContent);
   for (const [a, b] of [metas('board'), metas('tasks')]) assert.notEqual(a, b);
 });
+
+test('the page says so while the hub does not answer', async () => {
+  const page = await openPage();
+  assert.equal(page.ids.offline.hidden, true);
+  page.fail = () => new Error('Failed to fetch');
+  await page.tick();
+  assert.equal(page.ids.offline.hidden, false);
+  page.fail = null;
+  await page.tick();
+  assert.equal(page.ids.offline.hidden, true);
+});

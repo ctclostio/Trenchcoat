@@ -22,6 +22,8 @@ h2 { font-size:12px; text-transform:uppercase; letter-spacing:.08em; color:var(-
 .chip select { border:none; background:transparent; padding:0; font-size:12px; outline:none; }
 .chip input[type=checkbox] { margin:0; }
 .dot { width:8px; height:8px; border-radius:50%; background:var(--c); }
+.chip[hidden] { display:none; }
+#offline { background:#d0453a; color:#fff; border-color:transparent; }
 .chip small { color:var(--dim); }
 .controls { display:flex; align-items:center; gap:8px; margin-left:auto; flex-wrap:wrap; }
 main { display:grid; grid-template-columns:minmax(0,3fr) minmax(300px,2fr); gap:12px; padding:12px; min-height:0; }
@@ -61,6 +63,7 @@ button.primary { background:var(--user); color:#fff; border-color:transparent; }
     <h1>Trenchcoat</h1>
   </div>
   <div id="agents" style="display:contents"></div>
+  <span id="offline" class="chip" role="alert" hidden>No answer from the hub. This is the last known state.</span>
   <div class="controls">
     <label class="chip">Mode
       <select id="modeSetting" aria-label="Capability mode">
@@ -208,7 +211,7 @@ function render(s) {
   }) : [el('p', { className: 'empty' }, 'No tasks yet. Send one from the board.')]));
 }
 
-const tick = () => api('/api/state').then(render).catch(() => {});
+const tick = () => api('/api/state').then(s => { $('offline').hidden = true; render(s); }, () => { $('offline').hidden = false; });
 tick();
 setInterval(tick, 1500);
 
