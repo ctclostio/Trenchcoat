@@ -18,9 +18,16 @@ function extractFromTranscript(transcriptPath) {
     return { assistantText: '', userPrompt: '', usedTrenchcoat: false };
   }
   const stat = fs.statSync(transcriptPath);
-  const maxBytes = 256 * 1024;
-  const start = Math.max(0, stat.size - maxBytes);
-  const len = stat.size - start;
+  // Tool output can push the prompt out of the tail, so widen it until the turn start is in view.
+  for (let maxBytes = 256 * 1024; ; maxBytes *= 4) {
+    const parsed = parseTurn(readTail(transcriptPath, stat.size, maxBytes));
+    if (parsed.userPrompt || maxBytes >= stat.size) return parsed;
+  }
+}
+
+function readTail(transcriptPath, size, maxBytes) {
+  const start = Math.max(0, size - maxBytes);
+  const len = size - start;
   const buf = Buffer.alloc(len);
   const fd = fs.openSync(transcriptPath, 'r');
   try {
@@ -31,7 +38,10 @@ function extractFromTranscript(transcriptPath) {
 
   const lines = buf.toString('utf8').split(/\r?\n/);
   if (start > 0) lines.shift(); // drop partial first line
+  return lines;
+}
 
+function parseTurn(lines) {
   const entries = [];
   for (const line of lines) {
     if (!line.trim()) continue;

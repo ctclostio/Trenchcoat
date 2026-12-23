@@ -270,6 +270,16 @@ try {
   assert.deepEqual(runHook(lagging, { input: { last_assistant_message: refusal } }).tasks.map(t => t.title), ['New ask']);
   assert.equal(runHook(lagging).tasks.length, 0);
 
+  // Large tool output between the prompt and the answer must not hide the prompt or a handoff
+  const bulky = runHook([
+    userEntry('Real ask'), assistantEntry('m1', toolUse('Bash')), toolResult('x'.repeat(400 * 1024)), assistantEntry('m2', text(refusal)),
+  ]);
+  assert.deepEqual(bulky.tasks.map(t => t.title), ['Real ask']);
+  const bulkyHandoff = runHook([
+    userEntry('Real ask'), assistantEntry('m1', toolUse('mcp__trenchcoat__task_handoff')), toolResult('x'.repeat(400 * 1024)), assistantEntry('m2', text(refusal)),
+  ]);
+  assert.equal(bulkyHandoff.tasks.length, 0);
+
   // 4. hub.mjs HTTP API test. A cap of -1 stops the dispatcher from starting any of the queued tasks.
   const emptyBin = path.join(tmpDir, 'empty-bin');
   fs.mkdirSync(emptyBin);
