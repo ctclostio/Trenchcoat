@@ -220,3 +220,8 @@ test('a refused Cancel or Run again shows why', async () => {
   await settle();
   assert.equal(page.ids.hint.textContent, 'task is not finished');
 });
+
+test('header selects keep a visible focus ring and send results are announced', () => {
+  assert.doesNotMatch(html.match(/\.chip select \{[^}]*\}/)[0], /outline/);
+  assert.match(html, /<p id="hint" role="status">/);
+});

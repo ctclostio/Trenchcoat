@@ -19,7 +19,7 @@ header { display:flex; align-items:center; gap:8px; padding:10px 16px; border-bo
 h1 { font-size:16px; margin:0; letter-spacing:.02em; }
 h2 { font-size:12px; text-transform:uppercase; letter-spacing:.08em; color:var(--dim); margin:0; padding:10px 14px; border-bottom:1px solid var(--line); }
 .chip { display:flex; align-items:center; gap:6px; padding:3px 10px; border:1px solid var(--line); border-radius:99px; background:var(--panel); font-size:12px; }
-.chip select { border:none; background:transparent; padding:0; font-size:12px; outline:none; }
+.chip select { border:none; background:transparent; padding:0; font-size:12px; }
 .chip input[type=checkbox] { margin:0; }
 .dot { width:8px; height:8px; border-radius:50%; background:var(--c); }
 .chip[hidden] { display:none; }
@@ -117,7 +117,7 @@ button.primary { background:var(--user); color:#fff; border-color:transparent; }
       <label class="check-inline"><input type="checkbox" id="taskFallback" checked> Fallback</label>
       <button class="primary">Send</button>
       <textarea id="body" aria-label="Message" required placeholder="Send a task or message. Ctrl+Enter sends."></textarea>
-      <p id="hint">Tasks wake agents in Full capability mode (or Safe mode if toggled). Refusals and blocks auto-route when Auto-fallback is on.</p>
+      <p id="hint" role="status">Tasks wake agents in Full capability mode (or Safe mode if toggled). Refusals and blocks auto-route when Auto-fallback is on.</p>
     </form>
   </section>
   <section>
