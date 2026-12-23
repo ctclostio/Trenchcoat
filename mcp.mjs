@@ -115,11 +115,13 @@ const tools = {
       coordinator: str('Default coordinator agent', { enum: hub.AGENTS }),
     },
     run: a => {
-      if (a.mode !== undefined) hub.setMode(allowedMode(a.mode));
-      if (a.auto_fallback !== undefined) hub.setAutoFallback(Boolean(a.auto_fallback));
-      if (a.fallback_order !== undefined) hub.setFallbackOrder(a.fallback_order);
-      if (a.hook_auto_escalate !== undefined) hub.setHookAutoEscalate(Boolean(a.hook_auto_escalate));
-      if (a.coordinator !== undefined) hub.setCoordinator(a.coordinator);
+      hub.tx(() => { // a rejected value must not leave the others applied
+        if (a.mode !== undefined) hub.setMode(allowedMode(a.mode));
+        if (a.auto_fallback !== undefined) hub.setAutoFallback(Boolean(a.auto_fallback));
+        if (a.fallback_order !== undefined) hub.setFallbackOrder(a.fallback_order);
+        if (a.hook_auto_escalate !== undefined) hub.setHookAutoEscalate(Boolean(a.hook_auto_escalate));
+        if (a.coordinator !== undefined) hub.setCoordinator(a.coordinator);
+      });
       return JSON.stringify(hub.getAllSettings(), null, 2);
     },
   },

@@ -202,6 +202,15 @@ try {
     assert.equal(s2.settings.auto_fallback, false);
     assert.deepEqual(s2.settings.fallback_order, ['codex', 'antigravity', 'claude']);
 
+    // A request with one bad value changes nothing
+    const badSettings = await fetch(`${apiHub.url}/api/settings`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ mode: 'full', fallback_order: ['codex'] }),
+    });
+    assert.equal(badSettings.status, 400);
+    assert.equal(db.getMode(), 'safe');
+
     const created = await (await fetch(`${apiHub.url}/api/task`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -285,6 +294,11 @@ try {
   handoffDb.close();
   assert.ok(bodies[0].startsWith('BODY\n\n--- Handoff Context ---\n'));
   assert.equal(bodies[1].split('--- Handoff Context ---').length, 2);
+
+  // A rejected routing_settings call changes nothing
+  const partial = mcp('partial.db', call(1, 'routing_settings', { mode: 'safe', fallback_order: ['codex'] }), call(2, 'routing_settings', {}));
+  assert.equal(byId(partial, 1).result.isError, true);
+  assert.equal(JSON.parse(byId(partial, 2).result.content[0].text).mode, 'full');
 
   console.log('ALL TRENCHCOAT ROUTING TESTS PASSED');
 } finally {

@@ -242,11 +242,13 @@ const server = http.createServer(async (req, res) => {
       if (pathname === '/api/post') return json(res, 200, { id: hub.post('user', body.to, body.body) });
       if (pathname === '/api/coordinator') { hub.setCoordinator(body.agent); return json(res, 200, { ok: true, settings: hub.getAllSettings() }); }
       if (pathname === '/api/settings') {
-        if (body.coordinator !== undefined) hub.setCoordinator(body.coordinator);
-        if (body.mode !== undefined) hub.setMode(body.mode);
-        if (body.auto_fallback !== undefined) hub.setAutoFallback(Boolean(body.auto_fallback));
-        if (body.fallback_order !== undefined) hub.setFallbackOrder(body.fallback_order);
-        if (body.hook_auto_escalate !== undefined) hub.setHookAutoEscalate(Boolean(body.hook_auto_escalate));
+        hub.tx(() => { // a rejected value must not leave the others applied
+          if (body.coordinator !== undefined) hub.setCoordinator(body.coordinator);
+          if (body.mode !== undefined) hub.setMode(body.mode);
+          if (body.auto_fallback !== undefined) hub.setAutoFallback(Boolean(body.auto_fallback));
+          if (body.fallback_order !== undefined) hub.setFallbackOrder(body.fallback_order);
+          if (body.hook_auto_escalate !== undefined) hub.setHookAutoEscalate(Boolean(body.hook_auto_escalate));
+        });
         return json(res, 200, { ok: true, settings: hub.getAllSettings() });
       }
       if (pathname === '/api/task') return json(res, 200, { id: hub.createTask({ ...body, creator: 'user' }) });
