@@ -59,6 +59,12 @@ try {
   assert.equal(classifyOutcome({ agent: 'codex', exitCode: 0, stdout: 'Completed successfully.' }).outcome, 'done');
   assert.equal(classifyOutcome({ agent: 'codex', exitCode: 2, stdout: '', log: 'boom' }).outcome, 'failed');
 
+  // Antigravity's denial text in another agent's log (echoed prompt, quoted output) is not that agent being denied.
+  const echoedDenial = 'user\nPrevious output snippet:\njetski: no output produced — permission auto-denied\nAll tests pass.';
+  assert.equal(classifyOutcome({ agent: 'codex', exitCode: 0, stdout: 'All tests pass.', log: echoedDenial }).outcome, 'done');
+  const quotedDenial = 'Fixed: there was no output produced for empty input.';
+  assert.equal(classifyOutcome({ agent: 'claude', exitCode: 0, stdout: quotedDenial, log: quotedDenial }).outcome, 'done');
+
   // 2. db.mjs tests
   db = await import('./db.mjs');
   assert.equal(db.getMode(), 'full');
