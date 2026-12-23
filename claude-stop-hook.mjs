@@ -89,6 +89,8 @@ function parseTurn(lines) {
   };
 }
 
+const HUB_URL = `http://127.0.0.1:${Number(process.env.TRENCHCOAT_PORT) || 4747}`;
+
 let raw = '';
 process.stdin.setEncoding('utf8');
 process.stdin.on('data', chunk => { raw += chunk; });
@@ -144,11 +146,11 @@ process.stdin.on('end', async () => {
       });
       hub.post('system', 'all', `Claude Code Stop hook routed task to ${target} as task #${id}`, id);
       process.stdout.write(JSON.stringify({
-        systemMessage: `Trenchcoat: Claude declined/blocked — auto-routed to ${target} as task #${id} (http://127.0.0.1:4747).`,
+        systemMessage: `Trenchcoat: Claude declined/blocked — auto-routed to ${target} as task #${id} (${HUB_URL}).`,
       }));
     } else {
       process.stdout.write(JSON.stringify({
-        systemMessage: 'Trenchcoat: Claude declined/blocked — logged to board (enable Claude Hook in http://127.0.0.1:4747 to auto-route).',
+        systemMessage: `Trenchcoat: Claude declined/blocked — logged to board (enable Claude Hook in ${HUB_URL} to auto-route).`,
       }));
     }
   } catch {

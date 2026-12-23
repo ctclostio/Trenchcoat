@@ -293,6 +293,9 @@ try {
   assert.ok(huge.tasks[0].body.length <= 12000);
   assert.match(huge.tasks[0].body, /\[request truncated\]\n\n--- Handoff Context ---\n/);
 
+  // The message links to the configured dashboard port
+  assert.match(runHook(askA, { env: { TRENCHCOAT_PORT: '5005' } }).stdout, /127\.0\.0\.1:5005/);
+
   // 4. hub.mjs HTTP API test. A cap of -1 stops the dispatcher from starting any of the queued tasks.
   const emptyBin = path.join(tmpDir, 'empty-bin');
   fs.mkdirSync(emptyBin);
