@@ -81,5 +81,5 @@ Controlled from the dashboard header (`Full capability` default, or `Safe mode`)
 ## Environment Variables
 
 - `TRENCHCOAT_PORT` (default `4747`)
-- `TRENCHCOAT_DB` (database path)
+- `TRENCHCOAT_DB` (absolute database path, default `trenchcoat.db` next to `db.mjs`). The hub, every agent's MCP server and the Stop hook each open it themselves, so set the same value for all of them, or they end up on separate boards
 - `TRENCHCOAT_MAX_TASKS_PER_HOUR` (default `30`, stops runaway delegation)
