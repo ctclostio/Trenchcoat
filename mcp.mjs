@@ -87,9 +87,7 @@ const tools = {
       if (!String(a.title ?? '').trim()) throw new Error('task_handoff requires either id or title');
       const target = !a.to || a.to === 'auto' ? (hub.nextFallbackAgent([me]) || hub.getFallbackOrder()[0]) : a.to;
       const fullBody = [
-        String(a.body || a.title).trim(),
-        '',
-        '--- Handoff Context ---',
+        `${String(a.body || a.title).trim()}\n\n--- Handoff Context ---`,
         `Handed off from ${me}`,
         a.reason ? `Reason: ${a.reason}` : null,
       ].filter(Boolean).join('\n');

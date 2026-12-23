@@ -277,6 +277,15 @@ try {
   assert.deepEqual([nulls.mode, nulls.auto_fallback], ['safe', true]);
   assert.equal(byId(args, 'tasks').result.content[0].text, 'no tasks');
 
+  // A second handoff replaces the handoff section of the first instead of stacking another one
+  mcp('handoff.db', call(1, 'task_handoff', { title: 'T', body: 'BODY', to: 'codex', reason: 'first' }), call(2, 'task_handoff', { id: 1, to: 'antigravity', reason: 'second' }));
+  const { DatabaseSync } = await import('node:sqlite');
+  const handoffDb = new DatabaseSync(path.join(tmpDir, 'handoff.db'));
+  const bodies = handoffDb.prepare('SELECT body FROM tasks ORDER BY id').all().map(t => t.body);
+  handoffDb.close();
+  assert.ok(bodies[0].startsWith('BODY\n\n--- Handoff Context ---\n'));
+  assert.equal(bodies[1].split('--- Handoff Context ---').length, 2);
+
   console.log('ALL TRENCHCOAT ROUTING TESTS PASSED');
 } finally {
   // Close our handle first: Windows cannot delete an open database file.
