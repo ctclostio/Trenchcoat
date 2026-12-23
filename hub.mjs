@@ -203,8 +203,8 @@ const server = http.createServer(async (req, res) => {
   if (!hosts.includes(req.headers.host) || (origin && !hosts.some(h => origin === `http://${h}`)))
     return json(res, 403, { error: 'forbidden' });
 
-  const { pathname } = new URL(req.url, 'http://x');
   try {
+    const { pathname } = new URL(req.url, 'http://x');
     if (req.method === 'GET' && pathname === '/') {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       return res.end(fs.readFileSync(path.join(import.meta.dirname, 'dashboard.html')));
