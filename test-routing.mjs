@@ -246,6 +246,18 @@ try {
   assert.deepEqual(byId(bad, 1).result, {});
   assert.equal(bad.length, 3);
 
+  // Version negotiation: echo a version we speak, otherwise offer our latest
+  const init = (id, protocolVersion) => ({ jsonrpc: '2.0', id, method: 'initialize', params: { protocolVersion } });
+  const versions = mcp('init.db', init(1, '2024-11-05'), init(2, '2025-06-18'), init(3, '1999-01-01'));
+  assert.deepEqual([1, 2, 3].map(id => byId(versions, id).result.protocolVersion), ['2024-11-05', '2025-06-18', '2025-11-25']);
+
+  // Batches (part of 2025-03-26) are answered with one array, without entries for notifications
+  const batch = mcp('batch.db', [
+    { jsonrpc: '2.0', id: 1, method: 'ping' }, { jsonrpc: '2.0', method: 'notifications/initialized' }, { jsonrpc: '2.0', id: 2, method: 'nope' },
+  ], []);
+  assert.deepEqual(batch.find(Array.isArray).map(r => r.error?.code ?? r.result), [{}, -32601]);
+  assert.equal(batch.find(r => !Array.isArray(r)).error.code, -32600);
+
   console.log('ALL TRENCHCOAT ROUTING TESTS PASSED');
 } finally {
   // Close our handle first: Windows cannot delete an open database file.

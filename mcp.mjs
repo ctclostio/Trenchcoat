@@ -158,6 +158,8 @@ const tools = {
 };
 
 const send = m => process.stdout.write(JSON.stringify(m) + '\n');
+const errorReply = (id, code, message) => ({ jsonrpc: '2.0', id, error: { code, message } });
+const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 
 // Messages are split on \n only: readline also splits on U+2028/U+2029, which are legal unescaped inside JSON strings.
 let pending = '';
@@ -170,14 +172,24 @@ process.stdin.setEncoding('utf8').on('data', chunk => {
 async function onLine(line) {
   let m;
   if (!line.trim()) return;
-  const fail = (code, message) => send({ jsonrpc: '2.0', id: null, error: { code, message } });
-  try { m = JSON.parse(line); } catch { return fail(-32700, 'Parse error'); }
-  if (m === null || typeof m !== 'object') return fail(-32600, 'Invalid Request');
+  try { m = JSON.parse(line); } catch { return send(errorReply(null, -32700, 'Parse error')); }
+  if (Array.isArray(m) && m.length) { // batch (protocol 2025-03-26): one array with every reply
+    const replies = (await Promise.all(m.map(handle))).filter(Boolean);
+    if (replies.length) send(replies);
+    return;
+  }
+  const r = await handle(m);
+  if (r) send(r);
+}
+
+// Returns the response to one message, or undefined when it needs none.
+async function handle(m) {
+  if (m === null || typeof m !== 'object' || Array.isArray(m)) return errorReply(null, -32600, 'Invalid Request');
   if (m.id === undefined || !m.method) return; // notifications and responses need no reply
-  const reply = result => send({ jsonrpc: '2.0', id: m.id, result });
+  const reply = result => ({ jsonrpc: '2.0', id: m.id, result });
 
   if (m.method === 'initialize') return reply({
-    protocolVersion: m.params?.protocolVersion ?? '2024-11-05',
+    protocolVersion: PROTOCOL_VERSIONS.includes(m.params?.protocolVersion) ? m.params.protocolVersion : PROTOCOL_VERSIONS[0],
     capabilities: { tools: {} },
     serverInfo: { name: 'trenchcoat', version: '0.2.0' },
     instructions: `Trenchcoat is the shared message board and routing hub for Claude, ChatGPT/Codex, Antigravity, and the human user. You are "${me}". Read inbox when you start and before you finish. Delegate with task_create + task_wait, and call task_handoff whenever you refuse, hit a capability/browser block, or the user asks to route the task to another agent.`,
@@ -199,5 +211,5 @@ async function onLine(line) {
       return reply({ content: [{ type: 'text', text: `Error: ${e.message}` }], isError: true });
     }
   }
-  send({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: `Method not found: ${m.method}` } });
+  return errorReply(m.id, -32601, `Method not found: ${m.method}`);
 }
