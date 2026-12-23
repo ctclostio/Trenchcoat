@@ -131,7 +131,7 @@ const LABEL = { claude: 'Claude', codex: 'ChatGPT / Codex', antigravity: 'Antigr
 const AGENTS = ['claude', 'codex', 'antigravity'];
 const label = who => LABEL[who] || who;
 const color = who => `var(--${['claude', 'codex', 'antigravity', 'user'].includes(who) ? who : 'system'})`;
-const time = ts => new Date(ts).toLocaleTimeString();
+const time = ts => new Date(ts).toLocaleString([], { dateStyle: 'medium', timeStyle: 'medium' });
 const ago = ts => { const s = (Date.now() - ts) / 1000; return s < 60 ? 'just now' : s < 3600 ? `${Math.floor(s / 60)}m ago` : `${Math.floor(s / 3600)}h ago`; };
 
 let lastMsg = 0, lastTasks = '', taskFallbackTouched = false;

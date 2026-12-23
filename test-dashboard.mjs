@@ -98,3 +98,14 @@ test('the board starts over when the hub comes back with a new database', async 
   assert.match(page.ids.board.textContent, /new board/);
   assert.doesNotMatch(page.ids.board.textContent, /old board/);
 });
+
+test('times of older messages and tasks show their date', async () => {
+  const page = await openPage();
+  const now = new Date(), old = new Date(now);
+  old.setDate(now.getDate() - 3);
+  page.state.messages = [message(1, { ts: +old, body: 'x' }), message(2, { ts: +now, body: 'x' })];
+  page.state.tasks = [task(2, { title: 'x', ts: +now }), task(1, { title: 'x', ts: +old })];
+  await page.tick();
+  const metas = box => page.ids[box].all().filter(e => e.className === 'meta').map(e => e.textContent);
+  for (const [a, b] of [metas('board'), metas('tasks')]) assert.notEqual(a, b);
+});
