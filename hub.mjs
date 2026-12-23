@@ -206,7 +206,8 @@ const server = http.createServer(async (req, res) => {
   try {
     const { pathname } = new URL(req.url, 'http://x');
     if (req.method === 'GET' && pathname === '/') {
-      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      // No framing: a click on the dashboard can start agents, so another site must not overlay it.
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'" });
       return res.end(fs.readFileSync(path.join(import.meta.dirname, 'dashboard.html')));
     }
     if (req.method === 'GET' && (pathname === '/assets/icon.svg' || pathname === '/favicon.ico')) {

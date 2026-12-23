@@ -54,6 +54,11 @@ try {
   assert.equal((await request('//')).status, 400);
   assert.equal((await request('/api/state')).status, 200);
 
+  // The dashboard starts agents on a click, so other sites must not be able to frame it.
+  const page = await request('/');
+  assert.equal(page.headers['x-frame-options'], 'DENY');
+  assert.match(page.headers['content-security-policy'], /frame-ancestors 'none'/);
+
 } finally {
   hubChild.kill();
   try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {}
