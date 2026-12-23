@@ -209,8 +209,14 @@ export function setTask(id, fields) {
 export const cancelTask = id =>
   run("UPDATE tasks SET status='cancelled', finished=? WHERE id=? AND status IN ('queued','running')", Date.now(), Number(id)).changes > 0;
 
-export const failOrphans = () =>
-  run("UPDATE tasks SET status='failed', result='hub restarted while this task was running', finished=? WHERE status='running'", Date.now());
+// Only for a hub that is the one in charge: fails what an earlier hub left running and tells whoever asked for it.
+export const failOrphans = () => tx(() => {
+  const result = 'hub restarted while this task was running';
+  for (const t of all("SELECT * FROM tasks WHERE status='running'")) {
+    setTask(t.id, { status: 'failed', result, finished: Date.now() });
+    post('system', replyTo(t), `Task #${t.id} "${t.title}" failed: ${result}`, t.id);
+  }
+});
 
 function stripHandoffSection(body) {
   const marker = '\n\n--- Handoff Context ---\n';

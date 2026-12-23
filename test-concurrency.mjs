@@ -126,13 +126,29 @@ try {
     // A cancel accepted while the hub is still processing a finished agent's output is not overwritten.
     {
       const mark = path.join(tmpDir, 'mark');
-      stub('claude', `head -c 60000000 /dev/zero | tr '\\0' ' '\ntouch ${mark}`);
+      stub('claude', `head -c 15000000 /dev/zero | tr '\\0' ' '\ntouch ${mark}`);
       const id = add();
       await until('agent finished writing', () => fs.existsSync(mark));
-      await sleep(50);
+      await sleep(20);
       const accepted = db.cancelTask(id);
       await until('hub recorded the task', () => received('codex', id).length);
       if (accepted) assert.equal(db.getTask(id).status, 'cancelled');
+    }
+
+    // A second hub that can't get the port leaves running tasks alone; a restart fails them and says so.
+    {
+      stub('claude', 'exec sleep 8');
+      const id = add();
+      await becomes(id, 'running');
+      const second = node([path.join(here, 'hub.mjs')], { TRENCHCOAT_PORT: String(port) });
+      assert.notEqual(await second.exited, 0);
+      assert.equal(db.getTask(id).status, 'running');
+
+      h.child.kill('SIGKILL');
+      await h.exited;
+      h = await startHub();
+      await becomes(id, 'failed');
+      assert.match(received('codex', id).join('\n'), /hub restarted/);
     }
 
     h.child.kill('SIGINT');

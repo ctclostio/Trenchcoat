@@ -262,7 +262,10 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-hub.failOrphans();
-server.listen(PORT, '127.0.0.1', () => console.log(`Trenchcoat hub: http://127.0.0.1:${PORT}`));
-setInterval(dispatch, 1000);
+// Only after listen succeeds: a second hub started by mistake must not fail the tasks of the one already running.
+server.listen(PORT, '127.0.0.1', () => {
+  hub.failOrphans();
+  console.log(`Trenchcoat hub: http://127.0.0.1:${PORT}`);
+  setInterval(dispatch, 1000);
+});
 process.on('SIGINT', () => { for (const r of running.values()) kill(r.child); process.exit(0); });
