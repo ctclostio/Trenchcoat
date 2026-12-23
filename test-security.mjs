@@ -4,12 +4,13 @@ import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'trenchcoat-sec-'));
 const dbPath = path.join(tmpDir, 'test.db');
 process.env.TRENCHCOAT_DB = dbPath;
 const db = await import('./db.mjs');
+db.setAutoFallback(false); // the hub below may fail these tasks at any moment; keep it from adding more
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const freePort = () => new Promise(resolve => {
@@ -58,6 +59,31 @@ try {
   const page = await request('/');
   assert.equal(page.headers['x-frame-options'], 'DENY');
   assert.match(page.headers['content-security-policy'], /frame-ancestors 'none'/);
+
+  // An agent working on a safe task cannot reach full mode by delegating, handing off or changing the setting.
+  const mcp = (taskId, name, args) => {
+    const r = spawnSync(process.execPath, [path.join(import.meta.dirname, 'mcp.mjs'), 'codex'], {
+      input: `${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } })}\n`,
+      env: { ...process.env, TRENCHCOAT_TASK_ID: String(taskId) },
+      encoding: 'utf8',
+    });
+    return JSON.parse(r.stdout).result;
+  };
+  const sub = { assignee: 'claude', title: 'sub', body: 'x' };
+  const newest = () => db.tasks()[0];
+  const safeId = db.createTask({ creator: 'user', assignee: 'codex', title: 'x', mode: 'safe', fallback: false });
+  const fullId = db.createTask({ creator: 'user', assignee: 'codex', title: 'x', mode: 'full', fallback: false });
+  assert.equal(db.getMode(), 'full');
+  mcp(safeId, 'task_create', sub);
+  assert.deepEqual([newest().title, newest().mode], ['sub', 'safe']);
+  assert.match(mcp(safeId, 'task_create', { ...sub, mode: 'full' }).content[0].text, /safe mode/);
+  mcp(safeId, 'task_handoff', { id: fullId, to: 'claude', body: 'do this instead' });
+  assert.deepEqual([newest().parent_task_id, newest().mode], [fullId, 'safe']);
+  mcp(safeId, 'task_handoff', { title: 'fresh', body: 'x', to: 'claude' });
+  assert.deepEqual([newest().title, newest().mode], ['fresh', 'safe']);
+  assert.equal(mcp(safeId, 'routing_settings', { mode: 'full' }).isError, true);
+  mcp(fullId, 'task_create', sub);
+  assert.deepEqual([newest().title, newest().mode], ['sub', 'full']);
 
 } finally {
   hubChild.kill();

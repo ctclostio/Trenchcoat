@@ -34,7 +34,9 @@ function buildRunner(t, textPrompt) {
       : {
           cmd: 'codex',
           args: ['exec', '--skip-git-repo-check', '--sandbox', 'workspace-write',
-            '-c', 'mcp_servers.trenchcoat.default_tools_approval_mode="approve"', '-'],
+            '-c', 'mcp_servers.trenchcoat.default_tools_approval_mode="approve"',
+            // Codex does not pass its own environment on to MCP servers; mcp.mjs needs this to keep subtasks safe.
+            '-c', `mcp_servers.trenchcoat.env.TRENCHCOAT_TASK_ID="${t.id}"`, '-'],
           stdin: textPrompt,
         };
   }

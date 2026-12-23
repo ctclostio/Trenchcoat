@@ -9,6 +9,15 @@ if (!hub.AGENTS.includes(me)) {
   process.exit(1);
 }
 
+// The hub names the task in the environment of the agents it starts. One working on a safe task must not get
+// full access back by delegating, so its tasks stay safe.
+const inSafeTask = () => hub.getTask(process.env.TRENCHCOAT_TASK_ID ?? 0)?.mode === 'safe';
+const allowedMode = mode => {
+  if (!inSafeTask()) return mode;
+  if (mode === 'full') throw new Error('your task runs in safe mode, so you cannot use or set full mode');
+  return 'safe';
+};
+
 const time = ts => new Date(ts).toLocaleTimeString();
 const fmtMsg = m => `#${m.id} [${time(m.ts)}] ${m.sender} -> ${m.recipient}${m.task_id ? ` (task #${m.task_id})` : ''}: ${m.body}`;
 const fmtTask = (t, full) => `#${t.id} [${t.status}${t.failure_reason ? `:${t.failure_reason}` : ''}] ${t.assignee} <- ${t.creator}: ${t.title}` +
@@ -46,7 +55,7 @@ const tools = {
     },
     required: ['assignee', 'title', 'body'],
     run: a => {
-      const id = hub.createTask({ ...a, creator: me, cwd: a.cwd || process.cwd() });
+      const id = hub.createTask({ ...a, creator: me, cwd: a.cwd || process.cwd(), mode: allowedMode(a.mode) });
       const created = hub.getTask(id);
       return `created task #${id} for ${created.assignee} [${created.mode}] (queued; needs the hub running to be dispatched)`;
     },
@@ -71,7 +80,7 @@ const tools = {
           actor: me,
           reason: a.reason || 'agent handoff',
           extraContext: a.body || '',
-          mode: a.mode || null,
+          mode: allowedMode(a.mode) || null,
         });
         if (res.exhausted) return `all agents already tried (${res.tried.join(' -> ')}); no fallback remaining`;
         return `handed off task #${a.id} to ${res.assignee} as task #${res.id} (follow with task_wait)`;
@@ -91,7 +100,7 @@ const tools = {
         title: a.title,
         body: fullBody,
         cwd: a.cwd || process.cwd(),
-        mode: a.mode || hub.getMode(),
+        mode: allowedMode(a.mode) || hub.getMode(),
         fallback: 1,
         tried: [me],
       });
@@ -109,7 +118,7 @@ const tools = {
       coordinator: str('Default coordinator agent', { enum: hub.AGENTS }),
     },
     run: a => {
-      if (a.mode !== undefined) hub.setMode(a.mode);
+      if (a.mode !== undefined) hub.setMode(allowedMode(a.mode));
       if (a.auto_fallback !== undefined) hub.setAutoFallback(Boolean(a.auto_fallback));
       if (a.fallback_order !== undefined) hub.setFallbackOrder(a.fallback_order);
       if (a.hook_auto_escalate !== undefined) hub.setHookAutoEscalate(Boolean(a.hook_auto_escalate));
