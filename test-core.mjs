@@ -43,6 +43,11 @@ test('inbox returns only messages for that agent, once, with a separate cursor p
   assert.deepEqual(db.agents().map(a => a.name).sort(), ['claude', 'codex']);
 });
 
+test('inbox includes a task result that another session of the same agent posted', () => {
+  db.post('claude', 'claude', 'Task #3 done'); // Claude asked, the fallback ended at Claude again
+  assert.deepEqual(bodies(db.inbox('claude')), ['Task #3 done']);
+});
+
 test('history returns the newest messages, oldest first', () => {
   for (const n of [1, 2, 3, 4]) db.post('user', 'all', `m${n}`);
   assert.deepEqual(bodies(db.history(2)), ['m3', 'm4']);

@@ -60,12 +60,12 @@ export function touch(agent) {
   run('INSERT INTO agents(name,last_seen) VALUES(?,?) ON CONFLICT(name) DO UPDATE SET last_seen=excluded.last_seen', agent, Date.now());
 }
 
-// Unread messages addressed to `agent` (or to all); advances the agent's read cursor.
+// Unread messages addressed to `agent` (or to all, except its own); advances the agent's read cursor.
 // One transaction, because an agent's sessions share the cursor.
 export const inbox = agent => tx(() => {
   touch(agent);
   const cursor = all('SELECT cursor FROM agents WHERE name=?', agent)[0].cursor;
-  const rows = all("SELECT * FROM messages WHERE id>? AND sender<>? AND recipient IN (?, 'all') ORDER BY id", cursor, agent, agent);
+  const rows = all("SELECT * FROM messages WHERE id>? AND (recipient=? OR (recipient='all' AND sender<>?)) ORDER BY id", cursor, agent, agent);
   if (rows.length) run('UPDATE agents SET cursor=? WHERE name=?', rows.at(-1).id, agent);
   return rows;
 });
