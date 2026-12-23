@@ -38,7 +38,7 @@ const tools = {
   },
   history: {
     description: 'Show the most recent messages on the shared board, whoever they were for.',
-    props: { limit: { type: 'number', description: 'How many messages (default 30)' } },
+    props: { limit: { type: 'integer', description: 'How many messages (default 30)' } },
     run: a => hub.history(a.limit).map(fmtMsg).join('\n') || 'board is empty',
   },
   task_create: {
@@ -62,7 +62,7 @@ const tools = {
   task_handoff: {
     description: 'Hand off an existing task (by id) or your current task (omit id and provide title + body) to another agent when you refuse, hit a capability/browser limit, or the user asks to route elsewhere.',
     props: {
-      id: { type: 'number', description: 'Existing Trenchcoat task id to hand off (omit to create a new handoff task from the current conversation)' },
+      id: { type: 'integer', description: 'Existing Trenchcoat task id to hand off (omit to create a new handoff task from the current conversation)' },
       to: str('Target agent, or "auto" to pick the next untried agent in fallback order', { enum: ['auto', ...hub.AGENTS] }),
       reason: str('Why this task is being handed off (e.g. policy refusal, missing browser tool, user requested)'),
       title: str('One-line task summary (required when id is omitted)'),
@@ -132,7 +132,7 @@ const tools = {
   },
   task_wait: {
     description: 'Wait for a task to finish (up to 45s per call). Returns status and result; call again if still running.',
-    props: { id: { type: 'number', description: 'Task id' } },
+    props: { id: { type: 'integer', description: 'Task id' } },
     required: ['id'],
     run: async a => {
       for (let i = 0; i < 45; i++) {
@@ -151,11 +151,24 @@ const tools = {
   },
   task_cancel: {
     description: 'Cancel a queued or running task (the hub stops the agent working on it).',
-    props: { id: { type: 'number', description: 'Task id' } },
+    props: { id: { type: 'integer', description: 'Task id' } },
     required: ['id'],
     run: a => hub.cancelTask(a.id) ? `task #${a.id} cancelled` : `task #${a.id} is not queued or running`,
   },
 };
+
+// Clients don't reliably enforce inputSchema, so check arguments here. Null counts as omitted: some models send it for every optional field.
+function checkArgs(tool, raw) {
+  const args = Object.fromEntries(Object.entries(raw ?? {}).filter(([, v]) => v !== null));
+  for (const key of tool.required ?? []) if (args[key] === undefined) throw new Error(`missing required argument "${key}"`);
+  for (const [key, v] of Object.entries(args)) {
+    const p = tool.props[key];
+    if (p?.enum && !p.enum.includes(v)) throw new Error(`${key} must be one of: ${p.enum.join(', ')}`);
+    if (p?.type === 'boolean' && typeof v !== 'boolean') throw new Error(`${key} must be true or false`);
+    if (p?.type === 'integer' && !(Number.isInteger(Number(v)) && Number(v) > 0)) throw new Error(`${key} must be a positive integer`);
+  }
+  return args;
+}
 
 const send = m => process.stdout.write(JSON.stringify(m) + '\n');
 const errorReply = (id, code, message) => ({ jsonrpc: '2.0', id, error: { code, message } });
@@ -206,7 +219,7 @@ async function handle(m) {
       const tool = tools[m.params?.name];
       if (!tool) throw new Error(`unknown tool "${m.params?.name}"`);
       hub.touch(me);
-      return reply({ content: [{ type: 'text', text: String(await tool.run(m.params.arguments ?? {})) }] });
+      return reply({ content: [{ type: 'text', text: String(await tool.run(checkArgs(tool, m.params.arguments))) }] });
     } catch (e) {
       return reply({ content: [{ type: 'text', text: `Error: ${e.message}` }], isError: true });
     }

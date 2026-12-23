@@ -258,6 +258,25 @@ try {
   assert.deepEqual(batch.find(Array.isArray).map(r => r.error?.code ?? r.result), [{}, -32601]);
   assert.equal(batch.find(r => !Array.isArray(r)).error.code, -32600);
 
+  // Arguments are checked against the tool schema before anything is written
+  const rejected = [
+    ['task_create', { assignee: 'codex', title: 't' }, /missing required argument "body"/],
+    ['task_create', { assignee: 'codex', title: 't', body: 'b', mode: 'Safe' }, /mode must be one of: full, safe/],
+    ['task_create', { assignee: 'codex', title: 't', body: 'b', coordinate: 'false' }, /coordinate must be true or false/],
+    ['routing_settings', { auto_fallback: 'false' }, /auto_fallback must be true or false/],
+    ['history', { limit: -1 }, /limit must be a positive integer/],
+    ['task_cancel', {}, /missing required argument "id"/],
+  ];
+  const args = mcp('args.db', ...rejected.map(([name, a], i) => call(i, name, a)),
+    call('null', 'routing_settings', { mode: 'safe', auto_fallback: null }), call('tasks', 'tasks', {}));
+  rejected.forEach(([, , message], i) => {
+    assert.equal(byId(args, i).result.isError, true);
+    assert.match(byId(args, i).result.content[0].text, message);
+  });
+  const nulls = JSON.parse(byId(args, 'null').result.content[0].text);
+  assert.deepEqual([nulls.mode, nulls.auto_fallback], ['safe', true]);
+  assert.equal(byId(args, 'tasks').result.content[0].text, 'no tasks');
+
   console.log('ALL TRENCHCOAT ROUTING TESTS PASSED');
 } finally {
   // Close our handle first: Windows cannot delete an open database file.
