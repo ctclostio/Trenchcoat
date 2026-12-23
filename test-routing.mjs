@@ -124,6 +124,12 @@ try {
   assert.ok(db.getTask(long.id).body.length <= 12000);
   assert.match(db.getTask(long.id).body, /\n\n--- Handoff Context ---\n[^]*Reason: why/);
 
+  // SQLite treats a negative LIMIT as "no limit" and rejects fractions.
+  for (let i = 0; i < 5; i++) db.post('user', 'all', `message ${i}`);
+  assert.equal(db.history(-1).length, 1);
+  assert.equal(db.history(2.5).length, 2);
+  assert.equal(db.history('3').length, 3);
+
   // 3. claude-stop-hook.mjs tests
   const transcriptPath = path.join(tmpDir, 'transcript.jsonl');
   const refusalLines = [

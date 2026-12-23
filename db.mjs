@@ -71,7 +71,7 @@ export const inbox = agent => tx(() => {
 });
 
 export const history = (limit = 30) =>
-  all('SELECT * FROM (SELECT * FROM messages ORDER BY id DESC LIMIT ?) ORDER BY id', Math.min(Number(limit) || 30, 500));
+  all('SELECT * FROM (SELECT * FROM messages ORDER BY id DESC LIMIT ?) ORDER BY id', Math.min(Math.max(Math.trunc(limit) || 30, 1), 500));
 
 export const agents = () => all('SELECT name, last_seen FROM agents');
 
