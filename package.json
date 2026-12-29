@@ -10,7 +10,7 @@
   },
   "scripts": {
     "start": "node hub.mjs",
-    "test": "node test-routing.mjs"
+    "test": "node --test"
   },
   "keywords": [
     "mcp",

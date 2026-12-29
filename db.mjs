@@ -8,7 +8,7 @@ export const MODES = ['full', 'safe'];
 export const DEFAULT_FALLBACK_ORDER = ['antigravity', 'codex', 'claude'];
 
 const db = new DatabaseSync(process.env.TRENCHCOAT_DB || path.join(import.meta.dirname, 'trenchcoat.db'));
-db.exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;
+db.exec(`PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL;
 CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY, ts INTEGER, sender TEXT, recipient TEXT, body TEXT, task_id INTEGER);
 CREATE TABLE IF NOT EXISTS tasks(id INTEGER PRIMARY KEY, ts INTEGER, creator TEXT, assignee TEXT, title TEXT, body TEXT, cwd TEXT,
   coordinate INTEGER DEFAULT 0, status TEXT DEFAULT 'queued', result TEXT, started INTEGER, finished INTEGER);
@@ -32,6 +32,23 @@ addCol('tasks', 'failure_reason TEXT DEFAULT NULL');
 const all = (sql, ...a) => db.prepare(sql).all(...a);
 const run = (sql, ...a) => db.prepare(sql).run(...a);
 
+// Releases the database file. Only needed by code that deletes it afterwards (tests; Windows locks open files).
+export const close = () => db.close();
+
+// Runs fn as one write transaction: other processes wait for it and see all of it or none. Nested calls join the outer one.
+export function tx(fn) {
+  if (db.isTransaction) return fn();
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const result = fn();
+    db.exec('COMMIT');
+    return result;
+  } catch (e) {
+    if (db.isTransaction) db.exec('ROLLBACK');
+    throw e;
+  }
+}
+
 export function post(sender, recipient, body, taskId = null) {
   if (!PARTIES.includes(recipient)) throw new Error(`unknown recipient "${recipient}" (use ${PARTIES.join(', ')})`);
   if (!String(body ?? '').trim()) throw new Error('empty message');
@@ -43,17 +60,18 @@ export function touch(agent) {
   run('INSERT INTO agents(name,last_seen) VALUES(?,?) ON CONFLICT(name) DO UPDATE SET last_seen=excluded.last_seen', agent, Date.now());
 }
 
-// Unread messages addressed to `agent` (or to all); advances the agent's read cursor.
-export function inbox(agent) {
+// Unread messages addressed to `agent` (or to all, except its own); advances the agent's read cursor.
+// One transaction, because an agent's sessions share the cursor.
+export const inbox = agent => tx(() => {
   touch(agent);
   const cursor = all('SELECT cursor FROM agents WHERE name=?', agent)[0].cursor;
-  const rows = all("SELECT * FROM messages WHERE id>? AND sender<>? AND recipient IN (?, 'all') ORDER BY id", cursor, agent, agent);
+  const rows = all("SELECT * FROM messages WHERE id>? AND (recipient=? OR (recipient='all' AND sender<>?)) ORDER BY id", cursor, agent, agent);
   if (rows.length) run('UPDATE agents SET cursor=? WHERE name=?', rows.at(-1).id, agent);
   return rows;
-}
+});
 
 export const history = (limit = 30) =>
-  all('SELECT * FROM (SELECT * FROM messages ORDER BY id DESC LIMIT ?) ORDER BY id', Math.min(Number(limit) || 30, 500));
+  all('SELECT * FROM (SELECT * FROM messages ORDER BY id DESC LIMIT ?) ORDER BY id', Math.min(Math.max(Math.trunc(limit) || 30, 1), 500));
 
 export const agents = () => all('SELECT name, last_seen FROM agents');
 
@@ -61,6 +79,10 @@ export const getSetting = (key, def = null) => all('SELECT value FROM settings W
 export function setSetting(key, val) {
   run('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', key, String(val));
 }
+
+// True for the first caller only: false if the setting already has this value.
+export const claimSetting = (key, val) =>
+  run('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value<>excluded.value', key, String(val)).changes > 0;
 
 // The agent that tasks addressed to "coordinator" go to. Change it from the dashboard or the coordinator tool.
 export const getCoordinator = () => getSetting('coordinator', 'claude');
@@ -129,8 +151,10 @@ export function nextFallbackAgent(triedArray = []) {
   return getFallbackOrder().find(a => !tried.has(a)) ?? null;
 }
 
+// Whether the task was handed off during its current run; children from before a retry don't count.
 export const hasChildTask = parentTaskId =>
-  all('SELECT 1 AS found FROM tasks WHERE parent_task_id=? LIMIT 1', Number(parentTaskId)).length > 0;
+  all('SELECT 1 AS found FROM tasks c JOIN tasks p ON p.id=c.parent_task_id WHERE p.id=? AND c.ts>=COALESCE(p.started,0) LIMIT 1',
+    Number(parentTaskId)).length > 0;
 
 export function createTask({
   creator,
@@ -149,7 +173,8 @@ export function createTask({
   if (assignee === 'coordinator') [assignee, coordinate] = [getCoordinator(), true];
   if (!AGENTS.includes(assignee)) throw new Error(`unknown assignee "${assignee}" (use ${AGENTS.join(', ')}, coordinator, auto)`);
   if (!String(title ?? '').trim()) throw new Error('task needs a title');
-  const resolvedMode = mode && MODES.includes(mode) ? mode : getMode();
+  if (mode && !MODES.includes(mode)) throw new Error(`unknown mode "${mode}" (use ${MODES.join(', ')})`);
+  const resolvedMode = mode || getMode();
   const resolvedFallback = fallback === null || fallback === undefined ? (getAutoFallback() ? 1 : 0) : (fallback ? 1 : 0);
   return Number(run(
     'INSERT INTO tasks(ts,creator,assignee,title,body,cwd,coordinate,mode,fallback,tried,parent_task_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
@@ -167,12 +192,19 @@ export function createTask({
   ).lastInsertRowid);
 }
 
+// Who gets a task's result. Older auto-fallback rows have creator 'system', which has no inbox.
+export const replyTo = task => (PARTIES.includes(task.creator) ? task.creator : 'user');
+
 export const getTask = id => all('SELECT * FROM tasks WHERE id=?', Number(id))[0];
 export const tasks = (status) => status
   ? all('SELECT * FROM tasks WHERE status=? ORDER BY id DESC LIMIT 50', status)
   : all('SELECT * FROM tasks ORDER BY id DESC LIMIT 50');
 export const nextQueued = agent => all("SELECT * FROM tasks WHERE assignee=? AND status='queued' ORDER BY id LIMIT 1", agent)[0];
 export const startedSince = ts => all('SELECT COUNT(*) n FROM tasks WHERE started>=?', ts)[0].n;
+
+// Moves a queued task to running; false if it was cancelled or taken since it was read.
+export const claimTask = id =>
+  run("UPDATE tasks SET status='running', started=?, result=NULL, failure_reason=NULL WHERE id=? AND status='queued'", Date.now(), Number(id)).changes > 0;
 
 // `fields` keys come from our own code, never from callers.
 export function setTask(id, fields) {
@@ -184,16 +216,24 @@ export function setTask(id, fields) {
 export const cancelTask = id =>
   run("UPDATE tasks SET status='cancelled', finished=? WHERE id=? AND status IN ('queued','running')", Date.now(), Number(id)).changes > 0;
 
-export const failOrphans = () =>
-  run("UPDATE tasks SET status='failed', result='hub restarted while this task was running', finished=? WHERE status='running'", Date.now());
+// Only for a hub that is the one in charge: fails what an earlier hub left running and tells whoever asked for it.
+export const failOrphans = () => tx(() => {
+  const result = 'hub restarted while this task was running';
+  for (const t of all("SELECT * FROM tasks WHERE status='running'")) {
+    setTask(t.id, { status: 'failed', result, finished: Date.now() });
+    post('system', replyTo(t), `Task #${t.id} "${t.title}" failed: ${result}`, t.id);
+  }
+});
 
 function stripHandoffSection(body) {
-  const marker = '\n\n--- Handoff Context ---\n';
-  const idx = String(body ?? '').indexOf(marker);
+  const idx = String(body ?? '').indexOf('\n--- Handoff Context ---\n'); // older handoffs have no blank line before it
   return (idx >= 0 ? String(body).slice(0, idx) : String(body ?? '')).trim();
 }
 
-export function handoffTask({ fromTaskId, toAgent = 'auto', actor = 'user', reason = '', extraContext = '', mode = null }) {
+// One transaction, so the original is never left cancelled without its replacement.
+export const handoffTask = opts => tx(() => handoff(opts));
+
+function handoff({ fromTaskId, toAgent = 'auto', actor = 'user', reason = '', extraContext = '', mode = null }) {
   const orig = getTask(fromTaskId);
   if (!orig) throw new Error(`no task #${fromTaskId}`);
 
@@ -203,27 +243,25 @@ export function handoffTask({ fromTaskId, toAgent = 'auto', actor = 'user', reas
   if (!AGENTS.includes(target)) throw new Error(`unknown target agent "${target}" (use ${AGENTS.join(', ')}, auto)`);
   if (target === orig.assignee && actor === 'system') return { exhausted: true, tried };
 
-  if (['queued', 'running'].includes(orig.status)) {
-    cancelTask(orig.id);
-  }
-
   const baseBody = stripHandoffSection(orig.body);
+  // Kept out of the handoff section: that is replaced on the next handoff, and these are instructions for the task.
+  const extra = extraContext ? `\n\nExtra context from ${actor}:\n${extraContext}` : '';
   const prevSnippet = String(orig.result || '').trim().slice(-1500);
   const contextLines = [
     `Previous agents tried: ${tried.join(' -> ')}`,
     `Handed off from task #${orig.id} (${orig.assignee}) by ${actor}`,
     reason ? `Reason: ${reason}` : null,
-    extraContext ? `Extra context:\n${extraContext}` : null,
     prevSnippet ? `Previous output snippet:\n${prevSnippet}` : null,
   ].filter(Boolean).join('\n');
 
-  let newBody = `${baseBody}\n\n--- Handoff Context ---\n${contextLines}`;
+  const section = `\n\n--- Handoff Context ---\n${contextLines}`;
+  let newBody = `${baseBody}${extra}${section}`;
   if (newBody.length > 12000) {
-    newBody = `${baseBody.slice(0, 8000)}\n\n--- Handoff Context ---\n${contextLines}`.slice(0, 12000);
+    newBody = `${baseBody.slice(0, 8000)}${extra}`.slice(0, 9500) + section.slice(0, 2500);
   }
 
   const newId = createTask({
-    creator: actor,
+    creator: orig.creator, // the result goes to whoever asked for the work, not to whoever rerouted it
     assignee: target,
     title: orig.title,
     body: newBody,
@@ -234,6 +272,9 @@ export function handoffTask({ fromTaskId, toAgent = 'auto', actor = 'user', reas
     tried,
     parent_task_id: orig.id,
   });
+  // An agent handing off the task it is running is not cancelled, which would kill it: the hub marks it handed_off when it exits.
+  const ownRun = orig.status === 'running' && actor === orig.assignee && target !== actor;
+  if (['queued', 'running'].includes(orig.status) && !ownRun) cancelTask(orig.id);
 
   const reasonNote = reason ? ` (${reason})` : '';
   post(actor === 'system' ? 'system' : actor, 'all', `Routed task #${orig.id} (${orig.assignee}) -> ${target} as task #${newId}${reasonNote}`, newId);
